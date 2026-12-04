@@ -1,0 +1,8 @@
+.git
+.gitignore
+README.md
+tests/
+terraform/
+kubernetes/
+argocd/
+monitoring/
