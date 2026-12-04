@@ -1,0 +1,4 @@
+aws_region  = "ap-south-2"
+project_name = "employee-portal-poc"
+environment  = "dev"
+cluster_endpoint_public_access_cidrs = ["14.142.182.223/32"]

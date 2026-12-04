@@ -1,0 +1,496 @@
+locals {
+  name_prefix = "${var.project_name}-${var.environment}"
+}
+# AWS account and region information
+data "aws_caller_identity" "current" {}
+
+data "aws_partition" "current" {}
+
+data "aws_region" "current" {}
+
+# Karpenter controller IAM role
+data "aws_iam_policy_document" "karpenter_assume_role" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole", "sts:TagSession"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["pods.eks.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "karpenter_controller" {
+  name               = "${local.name_prefix}-karpenter-controller"
+  assume_role_policy = data.aws_iam_policy_document.karpenter_assume_role.json
+}
+
+# Karpenter controller policy
+data "aws_iam_policy_document" "karpenter_controller" {
+  statement {
+    sid       = "AllowEc2Read"
+    effect    = "Allow"
+    actions   = ["ec2:DescribeInstances", "ec2:DescribeInstanceTypes", "ec2:DescribeLaunchTemplates", "ec2:DescribeSubnets", "ec2:DescribeSecurityGroups", "ec2:DescribeImages", "ec2:DescribeAvailabilityZones", "ec2:DescribeSpotPriceHistory"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "AllowEc2Provisioning"
+    effect    = "Allow"
+    actions   = ["ec2:RunInstances", "ec2:CreateFleet", "ec2:CreateLaunchTemplate", "ec2:DeleteLaunchTemplate", "ec2:TerminateInstances"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "AllowIamPassRole"
+    effect    = "Allow"
+    actions   = ["iam:PassRole"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "AllowEksDiscovery"
+    effect    = "Allow"
+    actions   = ["eks:DescribeCluster"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "AllowSqsInterruption"
+    effect    = "Allow"
+    actions   = ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueUrl", "sqs:GetQueueAttributes"]
+    resources = ["*"]
+  }
+}
+
+resource "aws_iam_policy" "karpenter_controller" {
+  name   = "${local.name_prefix}-karpenter-controller"
+  policy = data.aws_iam_policy_document.karpenter_controller.json
+}
+
+resource "aws_iam_role_policy_attachment" "karpenter_controller" {
+  role       = aws_iam_role.karpenter_controller.name
+  policy_arn = aws_iam_policy.karpenter_controller.arn
+}
+# Karpenter EC2 Node Lifecycle Policy
+data "aws_iam_policy_document" "karpenter_node_lifecycle" {
+  statement {
+    sid    = "AllowScopedEC2InstanceAccess"
+    effect = "Allow"
+
+    actions = [
+      "ec2:RunInstances",
+      "ec2:CreateFleet"
+    ]
+  }
+  resources = [
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}::image/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}::snapshot/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:security-group/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:subnet/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:capacity-reservation/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:placement-group/*"
+  ]
+}
+
+statement {
+  sid    = "AllowScopedEC2InstanceCreation"
+  effect = "Allow"
+
+  actions = [
+    "ec2:RunInstances",
+    "ec2:CreateFleet",
+    "ec2:CreateLaunchTemplate"
+  ]
+
+  resources = [
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:fleet/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:instance/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:volume/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:network-interface/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:launch-template/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:spot-instances-request/*"
+  ]
+
+  condition {
+    test     = "StringEquals"
+    variable = "aws:RequestTag/kubernetes.io/cluster/${var.cluster_name}"
+    values   = ["owned"]
+  }
+
+  condition {
+    test     = "StringEquals"
+    variable = "aws:RequestTag/eks:eks-cluster-name"
+    values   = [var.cluster_name]
+  }
+
+  condition {
+    test     = "StringLike"
+    variable = "aws:RequestTag/karpenter.sh/nodepool"
+    values   = ["*"]
+  }
+}
+
+statement {
+  sid     = "AllowScopedEC2Deletion"
+  effect  = "Allow"
+  actions = ["ec2:TerminateInstances", "ec2:DeleteLaunchTemplate", "ec2:RebootInstances"]
+  resources = [
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:instance/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:launch-template/*"
+  ]
+
+  condition {
+    test     = "StringEquals"
+    variable = "aws:ResourceTag/kubernetes.io/cluster/${var.cluster_name}"
+    values   = ["owned"]
+  }
+
+  condition {
+    test     = "StringLike"
+    variable = "aws:ResourceTag/karpenter.sh/nodepool"
+    values   = ["*"]
+  }
+}
+
+statement {
+  sid    = "AllowScopedEC2LaunchTemplateAccessActions"
+  effect = "Allow"
+
+  actions = [
+    "ec2:RunInstances",
+    "ec2:CreateFleet"
+  ]
+
+  resources = [
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:launch-template/*"
+  ]
+
+  condition {
+    test     = "StringEquals"
+    variable = "aws:ResourceTag/kubernetes.io/cluster/${var.cluster_name}"
+    values   = ["owned"]
+  }
+
+  condition {
+    test     = "StringLike"
+    variable = "aws:ResourceTag/karpenter.sh/nodepool"
+    values   = ["*"]
+  }
+}
+
+statement {
+  sid    = "AllowScopedResourceCreationTagging"
+  effect = "Allow"
+
+  actions = ["ec2:CreateTags"]
+
+  resources = [
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:fleet/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:instance/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:volume/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:network-interface/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:launch-template/*",
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:spot-instances-request/*"
+  ]
+
+  condition {
+    test     = "StringEquals"
+    variable = "aws:RequestTag/kubernetes.io/cluster/${var.cluster_name}"
+    values   = ["owned"]
+  }
+
+  condition {
+    test     = "StringEquals"
+    variable = "aws:RequestTag/eks:eks-cluster-name"
+    values   = [var.cluster_name]
+  }
+
+  condition {
+    test     = "StringEquals"
+    variable = "ec2:CreateAction"
+    values   = ["RunInstances", "CreateFleet", "CreateLaunchTemplate"]
+  }
+
+  condition {
+    test     = "StringLike"
+    variable = "aws:RequestTag/karpenter.sh/nodepool"
+    values   = ["*"]
+  }
+}
+
+statement {
+  sid    = "AllowScopedResourceTagging"
+  effect = "Allow"
+
+  actions = ["ec2:CreateTags"]
+
+  resources = [
+    "arn:${data.aws_partition.current.partition}:ec2:${data.aws_region.current.name}:*:instance/*"
+  ]
+
+  condition {
+    test     = "StringEquals"
+    variable = "aws:ResourceTag/kubernetes.io/cluster/${var.cluster_name}"
+    values   = ["owned"]
+  }
+
+  condition {
+    test     = "StringLike"
+    variable = "aws:ResourceTag/karpenter.sh/nodepool"
+    values   = ["*"]
+  }
+
+  condition {
+    test     = "StringEqualsIfExists"
+    variable = "aws:RequestTag/eks:eks-cluster-name"
+    values   = [var.cluster_name]
+  }
+
+  condition {
+    test     = "ForAllValues:StringEquals"
+    variable = "aws:TagKeys"
+    values   = ["eks:eks-cluster-name", "karpenter.sh/nodeclaim", "Name"]
+  }
+}
+
+resource "aws_iam_policy" "karpenter_node_lifecycle" {
+  name   = "${local.name_prefix}-karpenter-node-lifecycle"
+  policy = data.aws_iam_policy_document.karpenter_node_lifecycle.json
+}
+
+resource "aws_iam_role_policy_attachment" "karpenter_node_lifecycle" {
+  role       = aws_iam_role.karpenter_controller.name
+  policy_arn = aws_iam_policy.karpenter_node_lifecycle.arn
+}
+# Karpenter Resource Discovery Policy
+data "aws_iam_policy_document" "karpenter_resource_discovery" {
+  statement {
+    sid    = "AllowRegionalReadActions"
+    effect = "Allow"
+
+    actions = [
+      "ec2:DescribeCapacityReservations",
+      "ec2:DescribeImages",
+      "ec2:DescribeInstances",
+      "ec2:DescribeInstanceStatus",
+      "ec2:DescribeInstanceTypeOfferings",
+      "ec2:DescribeInstanceTypes",
+      "ec2:DescribeLaunchTemplates",
+      "ec2:DescribePlacementGroups",
+      "ec2:DescribeSecurityGroups",
+      "ec2:DescribeSpotPriceHistory",
+      "ec2:DescribeSubnets"
+    ]
+
+    resources = ["*"]
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:RequestedRegion"
+      values   = [data.aws_region.current.name]
+    }
+  }
+
+  statement {
+    sid     = "AllowSSMReadActions"
+    effect  = "Allow"
+    actions = ["ssm:GetParameter"]
+    resources = [
+      "arn:${data.aws_partition.current.partition}:ssm:${data.aws_region.current.name}::parameter/aws/service/*"
+    ]
+  }
+
+  statement {
+    sid       = "AllowPricingReadActions"
+    effect    = "Allow"
+    actions   = ["pricing:GetProducts"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid       = "AllowInstanceProfileList"
+    effect    = "Allow"
+    actions   = ["iam:ListInstanceProfiles"]
+    resources = ["*"]
+  }
+
+  statement {
+    sid    = "AllowInstanceProfileRead"
+    effect = "Allow"
+
+    actions = ["iam:GetInstanceProfile"]
+
+    resources = [
+      "arn:${data.aws_partition.current.partition}:iam::${data.aws_caller_identity.current.account_id}:instance-profile/*"
+    ]
+  }
+}
+
+resource "aws_iam_policy" "karpenter_resource_discovery" {
+  name   = "${local.name_prefix}-karpenter-resource-discovery"
+  policy = data.aws_iam_policy_document.karpenter_resource_discovery.json
+}
+
+resource "aws_iam_role_policy_attachment" "karpenter_resource_discovery" {
+  role       = aws_iam_role.karpenter_controller.name
+  policy_arn = aws_iam_policy.karpenter_resource_discovery.arn
+}
+# Karpenter EC2 Node IAM Role
+data "aws_iam_policy_document" "karpenter_node_assume_role" {
+  statement {
+    effect  = "Allow"
+    actions = ["sts:AssumeRole"]
+
+    principals {
+      type        = "Service"
+      identifiers = ["ec2.amazonaws.com"]
+    }
+  }
+}
+
+resource "aws_iam_role" "karpenter_node" {
+  name               = "${local.name_prefix}-karpenter-node"
+  assume_role_policy = data.aws_iam_policy_document.karpenter_node_assume_role.json
+}
+
+# EKS Worker Node Permissions
+resource "aws_iam_role_policy_attachment" "karpenter_worker" {
+  role       = aws_iam_role.karpenter_node.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKSWorkerNodePolicy"
+}
+
+# VPC CNI Permissions
+resource "aws_iam_role_policy_attachment" "karpenter_cni" {
+  role       = aws_iam_role.karpenter_node.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEKS_CNI_Policy"
+}
+
+# ECR Image Pull Permissions
+resource "aws_iam_role_policy_attachment" "karpenter_ecr" {
+  role       = aws_iam_role.karpenter_node.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonEC2ContainerRegistryReadOnly"
+}
+
+# Systems Manager Access
+resource "aws_iam_role_policy_attachment" "karpenter_ssm" {
+  role       = aws_iam_role.karpenter_node.name
+  policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
+}
+
+# EC2 Instance Profile
+resource "aws_iam_instance_profile" "karpenter_node" {
+  name = "${local.name_prefix}-karpenter-node"
+  role = aws_iam_role.karpenter_node.name
+}
+# SQS queue for Karpenter interruption handling
+resource "aws_sqs_queue" "karpenter_interruption" {
+  name                      = var.cluster_name
+  message_retention_seconds = 300
+  sqs_managed_sse_enabled   = true
+
+  tags = {
+    Name        = "${local.name_prefix}-karpenter-interruption"
+    Environment = var.environment
+  }
+}
+
+# EventBridge rules for Karpenter interruption handling
+locals {
+  interruption_events = {
+    spot_interruption = {
+      description = "EC2 Spot interruption warning"
+      pattern = {
+        source        = ["aws.ec2"]
+        "detail-type" = ["EC2 Spot Instance Interruption Warning"]
+      }
+    }
+
+    rebalance_recommendation = {
+      description = "EC2 rebalance recommendation"
+      pattern = {
+        source        = ["aws.ec2"]
+        "detail-type" = ["EC2 Instance Rebalance Recommendation"]
+      }
+    }
+
+    instance_state_change = {
+      description = "EC2 instance state change"
+      pattern = {
+        source        = ["aws.ec2"]
+        "detail-type" = ["EC2 Instance State-change Notification"]
+      }
+    }
+
+    scheduled_change = {
+      description = "AWS health scheduled change"
+      pattern = {
+        source        = ["aws.health"]
+        "detail-type" = ["AWS Health Event"]
+      }
+    }
+  }
+}
+
+resource "aws_cloudwatch_event_rule" "karpenter_interruption" {
+  for_each = local.interruption_events
+
+  name          = "${local.name_prefix}-karpenter-${each.key}"
+  description   = each.value.description
+  event_pattern = jsonencode(each.value.pattern)
+}
+
+# Send EventBridge notifications to SQS
+resource "aws_cloudwatch_event_target" "karpenter_interruption" {
+  for_each = aws_cloudwatch_event_rule.karpenter_interruption
+
+  rule      = each.value.name
+  target_id = "KarpenterInterruptionQueue"
+  arn       = aws_sqs_queue.karpenter_interruption.arn
+}
+
+# Allow EventBridge to send messages to SQS
+data "aws_iam_policy_document" "karpenter_sqs" {
+  statement {
+    sid    = "AllowEventBridgeSendMessage"
+    effect = "Allow"
+
+    actions   = ["sqs:SendMessage"]
+    resources = [aws_sqs_queue.karpenter_interruption.arn]
+
+    principals {
+      type        = "Service"
+      identifiers = ["events.amazonaws.com"]
+    }
+
+    condition {
+      test     = "ArnEquals"
+      variable = "aws:SourceArn"
+      values   = [for rule in aws_cloudwatch_event_rule.karpenter_interruption : rule.arn]
+    }
+  }
+}
+
+resource "aws_sqs_queue_policy" "karpenter_interruption" {
+  queue_url = aws_sqs_queue.karpenter_interruption.url
+  policy    = data.aws_iam_policy_document.karpenter_sqs.json
+}
+# EKS Pod Identity Association for Karpenter Controller
+resource "aws_eks_pod_identity_association" "karpenter" {
+  cluster_name    = var.cluster_name
+  namespace       = "kube-system"
+  service_account = "karpenter"
+  role_arn        = aws_iam_role.karpenter_controller.arn
+
+  tags = {
+    Name        = "${local.name_prefix}-karpenter-pod-identity"
+    Environment = var.environment
+  }
+}
+# Allow Karpenter EC2 nodes to join the EKS cluster
+resource "aws_eks_access_entry" "karpenter_nodes" {
+  cluster_name  = var.cluster_name
+  principal_arn = aws_iam_role.karpenter_node.arn
+  type          = "EC2_LINUX"
+}
