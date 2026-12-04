@@ -70,6 +70,7 @@ module "eks" {
   cluster_security_group_id = module.security_groups.eks_cluster_security_group_id
   node_security_group_id    = module.security_groups.eks_node_security_group_id
 
+  ebs_csi_driver_role_arn              = module.iam.ebs_csi_driver_role_arn
   cluster_endpoint_public_access_cidrs = var.cluster_endpoint_public_access_cidrs
 
   node_instance_types = ["t3.medium"]

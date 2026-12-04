@@ -67,10 +67,6 @@ resource "aws_eks_cluster" "main" {
   tags = {
     Name = local.cluster_name
   }
-
-  depends_on = [
-    aws_launch_template.eks_nodes
-  ]
 }
 
 # EKS VPC CNI Add-on
@@ -80,19 +76,6 @@ resource "aws_eks_addon" "vpc_cni" {
 
   resolve_conflicts_on_create = "OVERWRITE"
   resolve_conflicts_on_update = "OVERWRITE"
-}
-
-# CoreDNS Add-on
-resource "aws_eks_addon" "coredns" {
-  cluster_name = aws_eks_cluster.main.name
-  addon_name   = "coredns"
-
-  resolve_conflicts_on_create = "OVERWRITE"
-  resolve_conflicts_on_update = "OVERWRITE"
-
-  depends_on = [
-    aws_eks_node_group.baseline
-  ]
 }
 
 # Kube Proxy Add-on
@@ -140,6 +123,20 @@ resource "aws_eks_node_group" "baseline" {
     aws_eks_addon.kube_proxy
   ]
 }
+
+# CoreDNS Add-on
+resource "aws_eks_addon" "coredns" {
+  cluster_name = aws_eks_cluster.main.name
+  addon_name   = "coredns"
+
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+
+  depends_on = [
+    aws_eks_node_group.baseline
+  ]
+}
+
 # EKS Pod Identity Agent
 resource "aws_eks_addon" "pod_identity_agent" {
   cluster_name = aws_eks_cluster.main.name
@@ -149,6 +146,34 @@ resource "aws_eks_addon" "pod_identity_agent" {
   resolve_conflicts_on_update = "OVERWRITE"
 
   depends_on = [
-    aws_eks_cluster.main
+    aws_eks_node_group.baseline
+  ]
+}
+resource "aws_eks_addon" "metrics_server" {
+  cluster_name = aws_eks_cluster.main.name
+  addon_name   = "metrics-server"
+
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+
+  depends_on = [
+    aws_eks_node_group.baseline
+  ]
+}
+resource "aws_eks_addon" "ebs_csi_driver" {
+  cluster_name = aws_eks_cluster.main.name
+  addon_name   = "aws-ebs-csi-driver"
+
+  pod_identity_association {
+    service_account = "ebs-csi-controller-sa"
+    role_arn        = var.ebs_csi_driver_role_arn
+  }
+
+  resolve_conflicts_on_create = "OVERWRITE"
+  resolve_conflicts_on_update = "OVERWRITE"
+
+  depends_on = [
+    aws_eks_node_group.baseline,
+    aws_eks_addon.pod_identity_agent
   ]
 }

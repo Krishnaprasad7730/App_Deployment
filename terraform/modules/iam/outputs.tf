@@ -13,3 +13,7 @@ output "jenkins_role_arn" {
 output "jenkins_instance_profile_name" {
   value = aws_iam_instance_profile.jenkins.name
 }
+output "ebs_csi_driver_role_arn" {
+  description = "IAM role ARN for the EBS CSI Driver"
+  value       = aws_iam_role.ebs_csi_driver.arn
+}

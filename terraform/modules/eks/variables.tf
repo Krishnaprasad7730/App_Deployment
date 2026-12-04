@@ -55,3 +55,7 @@ variable "cluster_endpoint_public_access_cidrs" {
   description = "Public IP CIDRs allowed to access the Kubernetes API"
   type        = list(string)
 }
+variable "ebs_csi_driver_role_arn" {
+  description = "IAM role ARN for the EBS CSI Driver"
+  type        = string
+}

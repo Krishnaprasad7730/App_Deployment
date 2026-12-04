@@ -2,33 +2,45 @@
 
 set -euxo pipefail
 
-# Update packages
+# Update system packages
 dnf update -y
 
-# Install Java, Git, Docker and utilities
+# Install Java 21, Git, Docker and utilities
 dnf install -y \
     java-21-amazon-corretto \
+    fontconfig \
     git \
     docker \
     wget \
     curl
 
-# Configure Jenkins repository
+# Verify Java installation
+java -version
+
+# Configure Jenkins LTS repository
 wget -O /etc/yum.repos.d/jenkins.repo \
     https://pkg.jenkins.io/rpm-stable/jenkins.repo
 
-rpm --import https://pkg.jenkins.io/rpm-stable/jenkins.io-2023.key
+# Import current Jenkins repository signing key
+rpm --import https://pkg.jenkins.io/rpm-stable/jenkins.io-2026.key
 
 # Install Jenkins
 dnf install -y jenkins
 
-# Enable Docker
-systemctl enable docker
-systemctl start docker
+# Reload systemd
+systemctl daemon-reload
+
+# Enable and start Docker
+systemctl enable --now docker
 
 # Allow Jenkins to use Docker
 usermod -aG docker jenkins
 
-# Enable Jenkins
-systemctl enable jenkins
-systemctl start jenkins
+# Enable and start Jenkins
+systemctl enable --now jenkins
+
+# Verify services
+systemctl is-active docker
+systemctl is-active jenkins
+
+echo "Jenkins installation completed successfully"
