@@ -5,38 +5,51 @@ set -euxo pipefail
 # Update system packages
 dnf update -y
 
-# Install Java 21, Git, Docker and utilities
+# Install required packages
 dnf install -y \
     java-21-amazon-corretto \
     fontconfig \
     git \
     docker \
     wget \
-    curl
+    curl \
+    unzip \
+    python3 \
+    python3-pip
 
-# Verify Java installation
+# Install AWS CLI v2
+curl -fsSL \
+    "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" \
+    -o /tmp/awscliv2.zip
+
+unzip -q /tmp/awscliv2.zip -d /tmp
+
+/tmp/aws/install
+
+# Verify installations
 java -version
+python3 --version
+aws --version
+git --version
+docker --version
 
-# Configure Jenkins LTS repository
+# Configure Jenkins repository
 wget -O /etc/yum.repos.d/jenkins.repo \
     https://pkg.jenkins.io/rpm-stable/jenkins.repo
 
-# Import current Jenkins repository signing key
 rpm --import https://pkg.jenkins.io/rpm-stable/jenkins.io-2026.key
 
 # Install Jenkins
 dnf install -y jenkins
 
-# Reload systemd
-systemctl daemon-reload
-
-# Enable and start Docker
+# Start Docker
 systemctl enable --now docker
 
-# Allow Jenkins to use Docker
+# Give Jenkins Docker access
 usermod -aG docker jenkins
 
-# Enable and start Jenkins
+# Start Jenkins
+systemctl daemon-reload
 systemctl enable --now jenkins
 
 # Verify services

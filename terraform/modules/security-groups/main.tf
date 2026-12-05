@@ -20,7 +20,9 @@ resource "aws_security_group" "eks_nodes" {
   vpc_id      = var.vpc_id
 
   tags = {
-    Name = "${local.name_prefix}-eks-nodes-sg"
+    Name                                        = "${local.name_prefix}-eks-nodes-sg"
+    "karpenter.sh/discovery"                    = var.cluster_name
+    "kubernetes.io/cluster/${var.cluster_name}" = "owned"
   }
 }
 

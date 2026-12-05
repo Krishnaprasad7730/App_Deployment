@@ -9,3 +9,7 @@ variable "environment" {
 variable "vpc_id" {
   type = string
 }
+variable "cluster_name" {
+  description = "EKS cluster name used for Karpenter resource discovery"
+  type        = string
+}

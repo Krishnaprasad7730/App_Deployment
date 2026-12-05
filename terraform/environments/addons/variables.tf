@@ -1,5 +1,5 @@
 variable "aws_region" {
-  description = "AWS region"
+  description = "AWS region where the EKS cluster is deployed"
   type        = string
   default     = "ap-south-2"
 }

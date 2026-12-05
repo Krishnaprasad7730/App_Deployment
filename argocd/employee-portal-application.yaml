@@ -1,0 +1,24 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: employee-portal
+  namespace: argocd
+spec:
+  project: default
+
+  source:
+    repoURL: https://github.com/Krishnaprasad7730/employee-portal-poc.git
+    targetRevision: main
+    path: charts/employee-portal
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: employee-portal
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+
+    syncOptions:
+      - CreateNamespace=true
