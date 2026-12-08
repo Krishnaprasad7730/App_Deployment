@@ -1,6 +1,5 @@
 pipeline {
     agent any
-    
 
     environment {
         AWS_REGION     = 'ap-south-2'
@@ -9,6 +8,7 @@ pipeline {
 
     stages {
 
+        // 1. Checkout source code
         stage('Checkout') {
             steps {
                 checkout scm
@@ -30,6 +30,7 @@ pipeline {
             }
         }
 
+        // 2. Validate project files
         stage('Validate') {
             when {
                 expression { env.SKIP_CI != 'true' }
@@ -45,6 +46,7 @@ pipeline {
                     test -f app/index.html
                     test -f nginx/default.conf
                     test -f charts/employee-portal/Chart.yaml
+                    test -f sonar-project.properties
                     test -d tests
 
                     echo "Project validation successful"
@@ -52,6 +54,7 @@ pipeline {
             }
         }
 
+        // 3. Run application tests
         stage('Run Tests') {
             when {
                 expression { env.SKIP_CI != 'true' }
@@ -77,6 +80,87 @@ pipeline {
             }
         }
 
+        // 4. Scan Git repository for secrets
+        stage('Gitleaks Secret Scan') {
+            when {
+                expression { env.SKIP_CI != 'true' }
+            }
+
+            steps {
+                sh '''
+                    set -e
+
+                    echo "Scanning Git repository for secrets..."
+
+                    gitleaks git . --redact --exit-code 1
+
+                    echo "Gitleaks scan completed successfully"
+                '''
+            }
+        }
+
+        // 5. Scan Infrastructure as Code
+        stage('Checkov IaC Security Scan') {
+            when {
+                expression { env.SKIP_CI != 'true' }
+            }
+
+            steps {
+                sh '''
+                    set -e
+
+                    echo "Scanning Terraform files..."
+
+                    checkov -d terraform \
+                        --framework terraform \
+                        --skip-path .terraform
+
+                    echo "Scanning Kubernetes manifests..."
+
+                    checkov -d kubernetes \
+                        --framework kubernetes
+
+                    echo "Scanning Helm charts..."
+
+                    checkov -d charts \
+                        --framework helm
+
+                    echo "Scanning Dockerfile..."
+
+                    checkov -f Dockerfile \
+                        --framework dockerfile
+
+                    echo "Checkov security scans completed successfully"
+                '''
+            }
+        }
+
+        // 6. SonarQube Cloud code analysis
+        stage('SonarQube Analysis') {
+            when {
+                expression { env.SKIP_CI != 'true' }
+            }
+
+            steps {
+                script {
+                    def scannerHome = tool 'SonarScanner'
+
+                    withSonarQubeEnv('SonarQubeCloud') {
+                        sh """
+                            set -e
+
+                            echo "Starting SonarQube Cloud analysis..."
+
+                            ${scannerHome}/bin/sonar-scanner
+
+                            echo "SonarQube analysis completed"
+                        """
+                    }
+                }
+            }
+        }
+
+        // 7. Build Docker image
         stage('Build Docker Image') {
             when {
                 expression { env.SKIP_CI != 'true' }
@@ -85,9 +169,9 @@ pipeline {
             steps {
                 script {
                     env.IMAGE_TAG = sh(
-                    script: 'git rev-parse --short=7 HEAD',
-                    returnStdout: true
-            ).trim()
+                        script: 'git rev-parse --short=7 HEAD',
+                        returnStdout: true
+                    ).trim()
                 }
 
                 sh '''
@@ -96,13 +180,40 @@ pipeline {
                     echo "Building Employee Portal Docker image..."
 
                     docker build \
-                      -t employee-portal:${IMAGE_TAG} .
+                        -t employee-portal:${IMAGE_TAG} .
 
                     echo "Docker image built successfully"
                 '''
             }
         }
 
+        // 8. Scan Docker image for vulnerabilities
+        stage('Trivy Image Security Scan') {
+            when {
+                expression { env.SKIP_CI != 'true' }
+            }
+
+            steps {
+                sh '''
+                    set -e
+
+                    echo "Scanning Docker image for vulnerabilities..."
+
+                    trivy \
+                        --config "" \
+                        --cache-dir /var/lib/jenkins/.cache/trivy \
+                        image \
+                        --exit-code 1 \
+                        --severity HIGH,CRITICAL \
+                        --ignore-unfixed \
+                        employee-portal:${IMAGE_TAG}
+
+                    echo "Trivy image scan completed successfully"
+                '''
+            }
+        }
+
+        // 9. Push Docker image to Amazon ECR
         stage('Push to Amazon ECR') {
             when {
                 expression { env.SKIP_CI != 'true' }
@@ -113,10 +224,10 @@ pipeline {
                     env.ECR_URI = sh(
                         script: """
                             aws ecr describe-repositories \
-                              --repository-names ${ECR_REPOSITORY} \
-                              --region ${AWS_REGION} \
-                              --query 'repositories[0].repositoryUri' \
-                              --output text
+                                --repository-names ${ECR_REPOSITORY} \
+                                --region ${AWS_REGION} \
+                                --query 'repositories[0].repositoryUri' \
+                                --output text
                         """,
                         returnStdout: true
                     ).trim()
@@ -141,16 +252,16 @@ pipeline {
                         ECR_REGISTRY=$(echo "$ECR_URI" | cut -d/ -f1)
 
                         aws ecr get-login-password \
-                          --region "$AWS_REGION" |
+                            --region "$AWS_REGION" |
                         docker login \
-                          --username AWS \
-                          --password-stdin "$ECR_REGISTRY"
+                            --username AWS \
+                            --password-stdin "$ECR_REGISTRY"
 
                         echo "Tagging Docker image..."
 
                         docker tag \
-                          employee-portal:${IMAGE_TAG} \
-                          ${ECR_URI}:${IMAGE_TAG}
+                            employee-portal:${IMAGE_TAG} \
+                            ${ECR_URI}:${IMAGE_TAG}
 
                         echo "Pushing image to ECR..."
 
@@ -162,6 +273,7 @@ pipeline {
             }
         }
 
+        // 10. Update GitOps repository with new image tag
         stage('Update GitOps Image Tag') {
             when {
                 expression { env.SKIP_CI != 'true' }
@@ -180,10 +292,10 @@ pipeline {
                         echo "Updating Helm chart image configuration..."
 
                         sed -i "s|^  repository:.*|  repository: ${ECR_URI}|" \
-                          charts/employee-portal/values.yaml
+                            charts/employee-portal/values.yaml
 
                         sed -i "s|^  tag:.*|  tag: ${IMAGE_TAG}|" \
-                          charts/employee-portal/values.yaml
+                            charts/employee-portal/values.yaml
 
                         git config user.name "Krishnaprasad7730"
                         git config user.email "karanamkrishna7730@gmail.com"
@@ -214,8 +326,8 @@ EOF
                         GIT_ASKPASS="$ASKPASS_SCRIPT" \
                         GIT_TERMINAL_PROMPT=0 \
                         git push \
-                          "https://github.com/Krishnaprasad7730/employee-portal-poc.git" \
-                          HEAD:main
+                            "https://github.com/Krishnaprasad7730/employee-portal-poc.git" \
+                            HEAD:main
 
                         echo "GitOps repository updated successfully"
                     '''
