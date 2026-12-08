@@ -1,15 +1,24 @@
 variable "project_name" {
-  type = string
+  description = "Project name"
+  type        = string
 }
 
 variable "environment" {
-  type = string
+  description = "Deployment environment"
+  type        = string
 }
 
 variable "vpc_id" {
-  type = string
+  description = "VPC ID"
+  type        = string
 }
+
 variable "cluster_name" {
-  description = "EKS cluster name used for Karpenter resource discovery"
+  description = "Name of the EKS cluster"
+  type        = string
+}
+
+variable "vpc_cidr" {
+  description = "CIDR range of the VPC"
   type        = string
 }

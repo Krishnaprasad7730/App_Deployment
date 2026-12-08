@@ -25,3 +25,14 @@ variable "single_nat_gateway" {
   type        = bool
   default     = false
 }
+
+variable "availability_zone_names" {
+  description = "Explicitly approved Availability Zones"
+  type        = list(string)
+
+  default = [
+    "ap-south-2a",
+    "ap-south-2b",
+    "ap-south-2c"
+  ]
+}

@@ -48,13 +48,7 @@ output "eks_node_security_group_id" {
   value = module.security_groups.eks_node_security_group_id
 }
 
-output "jenkins_security_group_id" {
-  value = module.security_groups.jenkins_security_group_id
-}
 
-output "jenkins_alb_security_group_id" {
-  value = module.security_groups.jenkins_alb_security_group_id
-}
 output "jenkins_instance_id" {
   value = module.jenkins_ec2.jenkins_instance_id
 }

@@ -2,6 +2,22 @@ locals {
   cluster_name = "${var.project_name}-${var.environment}-eks"
 }
 
+data "aws_caller_identity" "current" {}
+
+data "aws_iam_policy_document" "eks_secrets" {
+  statement {
+    sid       = "EnableIAMUserPermissions"
+    effect    = "Allow"
+    actions   = ["kms:*"]
+    resources = ["*"]
+
+    principals {
+      type        = "AWS"
+      identifiers = ["arn:aws:iam::${data.aws_caller_identity.current.account_id}:root"]
+    }
+  }
+}
+
 # Launch template for worker nodes
 resource "aws_launch_template" "eks_nodes" {
   name_prefix = "${local.cluster_name}-nodes-"
@@ -25,7 +41,7 @@ resource "aws_launch_template" "eks_nodes" {
   metadata_options {
     http_endpoint               = "enabled"
     http_tokens                 = "required"
-    http_put_response_hop_limit = 2
+    http_put_response_hop_limit = 1
   }
 
   tag_specifications {
@@ -37,11 +53,32 @@ resource "aws_launch_template" "eks_nodes" {
   }
 }
 
+# KMS key for EKS Kubernetes Secrets
+resource "aws_kms_key" "eks_secrets" {
+  description             = "${local.cluster_name} Kubernetes secrets encryption"
+  enable_key_rotation     = true
+  deletion_window_in_days = 30
+  policy                  = data.aws_iam_policy_document.eks_secrets.json
+
+  tags = {
+    Name = "${local.cluster_name}-secrets"
+  }
+}
+
 # EKS Cluster
+#checkov:skip=CKV_AWS_339:Kubernetes 1.37 is officially supported by Amazon EKS; Checkov version policy is outdated.
 resource "aws_eks_cluster" "main" {
   name     = local.cluster_name
   role_arn = var.cluster_role_arn
   version  = var.cluster_version
+
+  encryption_config {
+    provider {
+      key_arn = aws_kms_key.eks_secrets.arn
+    }
+
+    resources = ["secrets"]
+  }
 
   access_config {
     authentication_mode                         = "API_AND_CONFIG_MAP"
@@ -52,7 +89,7 @@ resource "aws_eks_cluster" "main" {
     subnet_ids              = var.private_subnet_ids
     security_group_ids      = [var.cluster_security_group_id]
     endpoint_private_access = true
-    endpoint_public_access  = true
+    endpoint_public_access  = false
     public_access_cidrs     = var.cluster_endpoint_public_access_cidrs
   }
 
@@ -149,6 +186,7 @@ resource "aws_eks_addon" "pod_identity_agent" {
     aws_eks_node_group.baseline
   ]
 }
+
 resource "aws_eks_addon" "metrics_server" {
   cluster_name = aws_eks_cluster.main.name
   addon_name   = "metrics-server"
@@ -160,6 +198,7 @@ resource "aws_eks_addon" "metrics_server" {
     aws_eks_node_group.baseline
   ]
 }
+
 resource "aws_eks_addon" "ebs_csi_driver" {
   cluster_name = aws_eks_cluster.main.name
   addon_name   = "aws-ebs-csi-driver"

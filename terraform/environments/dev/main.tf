@@ -30,7 +30,9 @@ module "security_groups" {
   project_name = var.project_name
   environment  = var.environment
   vpc_id       = module.vpc.vpc_id
+  vpc_cidr     = "10.0.0.0/16"
   cluster_name = local.cluster_name
+
 }
 module "jenkins_ec2" {
   source = "../../modules/jenkins-ec2"
