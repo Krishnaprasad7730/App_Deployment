@@ -154,7 +154,11 @@ pipeline {
                             ${scannerHome}/bin/sonar-scanner
 
                             echo "SonarQube analysis completed"
+                            sonar-scanner \
+                            -Dsonar.qualitygate.wait=true \
+                            -Dsonar.qualitygate.timeout=300
                         """
+
                     }
                 }
             }
