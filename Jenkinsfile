@@ -4,6 +4,7 @@ pipeline {
     environment {
         AWS_REGION     = 'ap-south-2'
         ECR_REPOSITORY = 'employee-portal-poc'
+        AWS_ACCOUNT_ID = '597631670041'
     }
 
     stages {
