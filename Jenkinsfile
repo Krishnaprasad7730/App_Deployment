@@ -147,8 +147,7 @@ pipeline {
 
                     echo "Building Employee Portal Docker image..."
 
-                    docker build \
-                        -t employee-portal:${IMAGE_TAG} .
+                    docker build --pull --no-cache -t employee-portal:${IMAGE_TAG} .
 
                     echo "Docker image built successfully"
                 '''
