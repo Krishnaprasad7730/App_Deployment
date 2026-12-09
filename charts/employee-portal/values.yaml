@@ -1,8 +1,8 @@
 replicaCount: 2
 
 image:
-  repository: nginx
-  tag: "1.27-alpine"
+  repository: 597631670041.dkr.ecr.ap-south-2.amazonaws.com/employee-portal-poc
+  tag: c0e803e
   pullPolicy: IfNotPresent
 
 service:
