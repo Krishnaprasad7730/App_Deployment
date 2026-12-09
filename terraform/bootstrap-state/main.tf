@@ -274,3 +274,37 @@ resource "aws_s3_bucket_versioning" "terraform_logs" {
     status = "Enabled"
   }
 }
+data "aws_iam_policy_document" "terraform_logs" {
+  statement {
+    sid    = "S3ServerAccessLogsPolicy"
+    effect = "Allow"
+
+    principals {
+      type        = "Service"
+      identifiers = ["logging.s3.amazonaws.com"]
+    }
+
+    actions = ["s3:PutObject"]
+
+    resources = [
+      "${aws_s3_bucket.terraform_logs.arn}/terraform-state-access-logs/*"
+    ]
+
+    condition {
+      test     = "ArnLike"
+      variable = "aws:SourceArn"
+      values   = [aws_s3_bucket.terraform_state.arn]
+    }
+
+    condition {
+      test     = "StringEquals"
+      variable = "aws:SourceAccount"
+      values   = [data.aws_caller_identity.current.account_id]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "terraform_logs" {
+  bucket = aws_s3_bucket.terraform_logs.id
+  policy = data.aws_iam_policy_document.terraform_logs.json
+}
