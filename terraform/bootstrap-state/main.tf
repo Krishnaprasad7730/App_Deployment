@@ -88,14 +88,14 @@ resource "aws_s3_bucket_ownership_controls" "terraform_state" {
 # --------------------------------------------------
 
 resource "aws_s3_bucket" "terraform_logs" {
+  # This bucket is the destination for S3 server access logs
+  # from the Terraform state bucket.
+  # Logging is intentionally not enabled on this destination
+  # to avoid recursive access-log generation.
+
   bucket        = "app-deployment-tfstate-logs-${data.aws_caller_identity.current.account_id}-${var.aws_region}"
   force_destroy = false
-
-  #checkov:skip=CKV2_AWS_62:Event notifications are not required for access log storage.
-  #checkov:skip=CKV_AWS_144:Cross-region replication deferred for this single-region POC.
-  #checkov:skip=CKV_AWS_145:SSE-S3 retained for the server access logging destination.
 }
-
 resource "aws_s3_bucket_public_access_block" "terraform_logs" {
   bucket = aws_s3_bucket.terraform_logs.id
 
