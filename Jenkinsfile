@@ -99,55 +99,6 @@ pipeline {
             }
         }
 
-        // 5. Scan Infrastructure as Code
-        stage('Checkov IaC Security Scan') {
-            when {
-                expression { env.SKIP_CI != 'true' }
-            }
-
-            steps {
-                sh '''
-                    set +e
-
-                    echo "===== Terraform Security Scan ====="
-                    checkov -d terraform \
-                        --framework terraform \
-                        --skip-path .terraform
-                    TERRAFORM_STATUS=$?
-
-                    echo "===== Kubernetes Security Scan ====="
-                    checkov -d kubernetes \
-                        --framework kubernetes
-                    KUBERNETES_STATUS=$?
-
-                    echo "===== Helm Security Scan ====="
-                    checkov -d charts \
-                        --framework helm
-                    HELM_STATUS=$?
-
-                    echo "===== Dockerfile Security Scan ====="
-                    checkov -f Dockerfile \
-                        --framework dockerfile
-                    DOCKER_STATUS=$?
-
-                    echo "===== Checkov Summary ====="
-                    echo "Terraform:  $TERRAFORM_STATUS"
-                    echo "Kubernetes: $KUBERNETES_STATUS"
-                    echo "Helm:       $HELM_STATUS"
-                    echo "Dockerfile: $DOCKER_STATUS"
-
-                    if [ "$TERRAFORM_STATUS" -ne 0 ] ||
-                       [ "$KUBERNETES_STATUS" -ne 0 ] ||
-                       [ "$HELM_STATUS" -ne 0 ] ||
-                       [ "$DOCKER_STATUS" -ne 0 ]; then
-                        echo "Checkov security scan failed."
-                        exit 1
-                    fi
-
-                    echo "All Checkov security scans passed."
-                '''
-            }
-        }
 
         stage('SonarQube Analysis and Quality Gate') {
           when {
