@@ -294,7 +294,7 @@ EOF
                         GIT_ASKPASS="$ASKPASS_SCRIPT" \
                         GIT_TERMINAL_PROMPT=0 \
                         git push \
-                            "https://github.com/Krishnaprasad7730/employee-portal-poc.git" \
+                            "https://github.com/Krishnaprasad7730/App_Deployment.git" \
                             HEAD:main
 
                         echo "GitOps repository updated successfully"
