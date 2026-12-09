@@ -107,62 +107,75 @@ pipeline {
 
             steps {
                 sh '''
-                    set -e
+                    set +e
 
-                    echo "Scanning Terraform files..."
-
+                    echo "===== Terraform Security Scan ====="
                     checkov -d terraform \
                         --framework terraform \
                         --skip-path .terraform
+                    TERRAFORM_STATUS=$?
 
-                    echo "Scanning Kubernetes manifests..."
-
+                    echo "===== Kubernetes Security Scan ====="
                     checkov -d kubernetes \
                         --framework kubernetes
+                    KUBERNETES_STATUS=$?
 
-                    echo "Scanning Helm charts..."
-
+                    echo "===== Helm Security Scan ====="
                     checkov -d charts \
                         --framework helm
+                    HELM_STATUS=$?
 
-                    echo "Scanning Dockerfile..."
-
+                    echo "===== Dockerfile Security Scan ====="
                     checkov -f Dockerfile \
                         --framework dockerfile
+                    DOCKER_STATUS=$?
 
-                    echo "Checkov security scans completed successfully"
+                    echo "===== Checkov Summary ====="
+                    echo "Terraform:  $TERRAFORM_STATUS"
+                    echo "Kubernetes: $KUBERNETES_STATUS"
+                    echo "Helm:       $HELM_STATUS"
+                    echo "Dockerfile: $DOCKER_STATUS"
+
+                    if [ "$TERRAFORM_STATUS" -ne 0 ] ||
+                       [ "$KUBERNETES_STATUS" -ne 0 ] ||
+                       [ "$HELM_STATUS" -ne 0 ] ||
+                       [ "$DOCKER_STATUS" -ne 0 ]; then
+                        echo "Checkov security scan failed."
+                        exit 1
+                    fi
+
+                    echo "All Checkov security scans passed."
                 '''
             }
         }
 
-        // 6. SonarQube Cloud code analysis
-        stage('SonarQube Analysis') {
-            when {
-                expression { env.SKIP_CI != 'true' }
-            }
+        stage('SonarQube Analysis and Quality Gate') {
+          when {
+            expression { env.SKIP_CI != 'true' }
+        } 
 
-            steps {
-                script {
-                    def scannerHome = tool 'SonarScanner'
+        steps {
+           script {
+               def scannerHome = tool 'SonarScanner'
 
-                    withSonarQubeEnv('SonarQubeCloud') {
-                        sh """
-                            set -e
+               withSonarQubeEnv('SonarQubeCloud') {
+                   sh """
+                       set -e
 
-                            echo "Starting SonarQube Cloud analysis..."
+                       echo "Starting SonarCloud analysis and Quality Gate validation..."
 
-                            ${scannerHome}/bin/sonar-scanner
+                       "${scannerHome}/bin/sonar-scanner" \
+                           -Dsonar.qualitygate.wait=true \
+                           -Dsonar.qualitygate.timeout=300
 
-                            echo "SonarQube analysis completed"
-                            sonar-scanner \
-                            -Dsonar.qualitygate.wait=true \
-                            -Dsonar.qualitygate.timeout=300
-                        """
-
-                    }
-                }
+                       echo "SonarCloud analysis and Quality Gate passed!"
+                   """
             }
         }
+    }
+}
+
+     
 
         // 7. Build Docker image
         stage('Build Docker Image') {
