@@ -7,7 +7,7 @@ spec:
   project: default
 
   source:
-    repoURL: https://github.com/Krishnaprasad7730/employee-portal-poc.git
+    repoURL: https://github.com/Krishnaprasad7730/App_Deployment.git
     targetRevision: main
     path: kubernetes/karpenter
 
