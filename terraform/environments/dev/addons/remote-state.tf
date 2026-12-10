@@ -1,7 +1,9 @@
 data "terraform_remote_state" "dev" {
-  backend = "local"
+  backend = "s3"
 
   config = {
-    path = "${path.module}/../terraform.tfstate"
+    bucket = "app-deployment-tfstate-597631670041-ap-south-1"
+    key    = "App_Deployment/dev/terraform.tfstate"
+    region = "ap-south-1"
   }
 }

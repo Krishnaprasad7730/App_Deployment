@@ -1,3 +1,15 @@
+resource "helm_release" "karpenter_crd" {
+  name       = "karpenter-crd"
+  repository = "oci://public.ecr.aws/karpenter"
+  chart      = "karpenter-crd"
+  version    = "1.15.3"
+
+  namespace = "kube-system"
+
+  wait    = true
+  timeout = 600
+}
+
 resource "helm_release" "karpenter" {
   name       = "karpenter"
   repository = "oci://public.ecr.aws/karpenter"
@@ -10,6 +22,10 @@ resource "helm_release" "karpenter" {
 
   wait    = true
   timeout = 600
+
+  depends_on = [
+    helm_release.karpenter_crd
+  ]
 
   values = [
     yamlencode({
