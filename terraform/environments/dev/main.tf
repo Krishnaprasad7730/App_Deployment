@@ -35,22 +35,6 @@ module "security_groups" {
   cluster_name = local.cluster_name
 }
 
-module "jenkins_ec2" {
-  source = "../../modules/jenkins-ec2"
-
-  project_name = var.project_name
-  environment  = var.environment
-
-  instance_type = var.jenkins_instance_type
-
-  subnet_id = module.vpc.private_subnet_ids[0]
-
-  security_group_id = module.security_groups.jenkins_security_group_id
-
-  instance_profile_name = module.iam.jenkins_instance_profile_name
-
-  root_volume_size = var.jenkins_root_volume_size
-}
 
 module "ecr" {
   source = "../../modules/ecr"

@@ -41,8 +41,6 @@ resource "aws_s3_bucket" "terraform_state" {
   bucket        = "app-deployment-tfstate-${data.aws_caller_identity.current.account_id}-${var.aws_region}"
   force_destroy = false
 
-  #checkov:skip=CKV2_AWS_62:Event notifications are not required for Terraform state storage in this POC.
-  #checkov:skip=CKV_AWS_144:Cross-region replication deferred for this single-region POC.
 }
 
 resource "aws_s3_bucket_versioning" "terraform_state" {
@@ -112,7 +110,6 @@ resource "aws_s3_bucket_ownership_controls" "terraform_logs" {
     object_ownership = "BucketOwnerPreferred"
   }
 
-  #checkov:skip=CKV2_AWS_65:ACLs are required for S3 server access log delivery using the log-delivery-write ACL.
 }
 
 resource "aws_s3_bucket_acl" "terraform_logs" {
@@ -219,7 +216,6 @@ resource "aws_s3_bucket_policy" "terraform_state" {
     ]
   })
 }
-
 resource "aws_s3_bucket_policy" "terraform_logs" {
   bucket = aws_s3_bucket.terraform_logs.id
 
@@ -230,12 +226,13 @@ resource "aws_s3_bucket_policy" "terraform_logs" {
       {
         Sid    = "AllowS3ServerAccessLogging"
         Effect = "Allow"
+
         Principal = {
           Service = "logging.s3.amazonaws.com"
         }
 
         Action   = "s3:PutObject"
-        Resource = "${aws_s3_bucket.terraform_logs.arn}/*"
+        Resource = "${aws_s3_bucket.terraform_logs.arn}/terraform-state-access-logs/*"
 
         Condition = {
           ArnLike = {
@@ -267,6 +264,7 @@ resource "aws_s3_bucket_policy" "terraform_logs" {
     ]
   })
 }
+
 resource "aws_s3_bucket_versioning" "terraform_logs" {
   bucket = aws_s3_bucket.terraform_logs.id
 
@@ -274,37 +272,4 @@ resource "aws_s3_bucket_versioning" "terraform_logs" {
     status = "Enabled"
   }
 }
-data "aws_iam_policy_document" "terraform_logs" {
-  statement {
-    sid    = "S3ServerAccessLogsPolicy"
-    effect = "Allow"
 
-    principals {
-      type        = "Service"
-      identifiers = ["logging.s3.amazonaws.com"]
-    }
-
-    actions = ["s3:PutObject"]
-
-    resources = [
-      "${aws_s3_bucket.terraform_logs.arn}/terraform-state-access-logs/*"
-    ]
-
-    condition {
-      test     = "ArnLike"
-      variable = "aws:SourceArn"
-      values   = [aws_s3_bucket.terraform_state.arn]
-    }
-
-    condition {
-      test     = "StringEquals"
-      variable = "aws:SourceAccount"
-      values   = [data.aws_caller_identity.current.account_id]
-    }
-  }
-}
-
-resource "aws_s3_bucket_policy" "terraform_logs" {
-  bucket = aws_s3_bucket.terraform_logs.id
-  policy = data.aws_iam_policy_document.terraform_logs.json
-}

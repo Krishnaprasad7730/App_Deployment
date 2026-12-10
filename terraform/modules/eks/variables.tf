@@ -7,7 +7,7 @@ variable "environment" {
 }
 
 variable "cluster_version" {
-  type    = string
+  type = string
 }
 
 variable "cluster_role_arn" {
@@ -31,19 +31,19 @@ variable "node_security_group_id" {
 }
 
 variable "node_instance_types" {
-  type    = list(string)
+  type = list(string)
 }
 
 variable "node_desired_size" {
-  type    = number
+  type = number
 }
 
 variable "node_min_size" {
-  type    = number
+  type = number
 }
 
 variable "node_max_size" {
-  type    = number
+  type = number
 }
 
 variable "cluster_endpoint_public_access_cidrs" {

@@ -7,7 +7,7 @@ variable "environment" {
 }
 
 variable "vpc_cidr" {
-  type    = string
+  type = string
 }
 
 variable "cluster_name" {
@@ -15,7 +15,7 @@ variable "cluster_name" {
 }
 
 variable "az_count" {
-  type    = number
+  type = number
 }
 
 variable "single_nat_gateway" {

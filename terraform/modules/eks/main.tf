@@ -5,9 +5,6 @@ locals {
 data "aws_caller_identity" "current" {}
 
 data "aws_iam_policy_document" "eks_secrets" {
-  #checkov:skip=CKV_AWS_109:Standard KMS account-root delegation policy for administration of this key.
-  #checkov:skip=CKV_AWS_356:Wildcard resource is scoped to the KMS key associated with this key policy.
-  #checkov:skip=CKV_AWS_111:Standard KMS account-root delegation retained for key administration.
   statement {
     sid       = "EnableIAMUserPermissions"
     effect    = "Allow"
@@ -69,9 +66,7 @@ resource "aws_kms_key" "eks_secrets" {
 }
 
 # EKS Cluster
-#checkov:skip=CKV_AWS_339:Kubernetes 1.37 is officially supported by Amazon EKS; Checkov version policy is outdated.
 resource "aws_eks_cluster" "main" {
-  #checkov:skip=CKV_AWS_339:Kubernetes 1.37 is officially supported by Amazon EKS; Checkov policy is outdated.
   name     = local.cluster_name
   role_arn = var.cluster_role_arn
   version  = var.cluster_version

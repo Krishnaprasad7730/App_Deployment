@@ -10,7 +10,6 @@ resource "aws_security_group" "eks_cluster" {
 
   # Attached to EKS cluster and worker launch template in the EKS module.
   # Checkov cannot reliably resolve this cross-module attachment.
-  #checkov:skip=CKV2_AWS_5:Attached to EKS cluster and worker launch template through module outputs.
 
   tags = {
     Name = "${local.name_prefix}-eks-cluster-sg"
@@ -24,7 +23,6 @@ resource "aws_security_group" "eks_nodes" {
   vpc_id      = var.vpc_id
 
   # Attached through the EKS launch template.
-  #checkov:skip=CKV2_AWS_5:Attached to EKS worker instances through the EKS launch template.
 
   tags = {
     Name                                        = "${local.name_prefix}-eks-nodes-sg"
@@ -150,7 +148,6 @@ resource "aws_security_group" "jenkins" {
   vpc_id      = var.vpc_id
 
   # Attached to Jenkins EC2 through module.jenkins_ec2.
-  #checkov:skip=CKV2_AWS_5:Attached to Jenkins EC2 through module.jenkins_ec2 security_group_id.
 
   tags = {
     Name = "${local.name_prefix}-jenkins-sg"

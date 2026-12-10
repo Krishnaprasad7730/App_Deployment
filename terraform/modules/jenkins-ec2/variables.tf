@@ -7,7 +7,7 @@ variable "environment" {
 }
 
 variable "instance_type" {
-  type    = string
+  type = string
 }
 
 variable "subnet_id" {
@@ -23,5 +23,5 @@ variable "instance_profile_name" {
 }
 
 variable "root_volume_size" {
-  type    = number
+  type = number
 }

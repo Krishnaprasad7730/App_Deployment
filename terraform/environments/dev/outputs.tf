@@ -48,14 +48,6 @@ output "eks_node_security_group_id" {
   value = module.security_groups.eks_node_security_group_id
 }
 
-
-output "jenkins_instance_id" {
-  value = module.jenkins_ec2.jenkins_instance_id
-}
-
-output "jenkins_private_ip" {
-  value = module.jenkins_ec2.jenkins_private_ip
-}
 output "ecr_repository_name" {
   description = "ECR repository name"
   value       = module.ecr.repository_name

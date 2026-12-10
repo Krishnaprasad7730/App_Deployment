@@ -32,8 +32,8 @@ resource "aws_instance" "jenkins" {
   iam_instance_profile   = var.instance_profile_name
 
   associate_public_ip_address = false
-  ebs_optimized     = true
-  monitoring        = true
+  ebs_optimized               = true
+  monitoring                  = true
 
   user_data = templatefile("${path.module}/jenkins-install.sh", {})
 

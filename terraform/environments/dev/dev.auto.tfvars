@@ -1,5 +1,5 @@
 # General configuration
-aws_region   = "ap-south-2"
+aws_region   = "ap-south-1"
 project_name = "employee-portal-poc"
 environment  = "dev"
 
@@ -10,7 +10,7 @@ cluster_endpoint_public_access_cidrs = ["14.142.182.223/32"]
 # VPC configuration
 vpc_cidr                = "10.0.0.0/16"
 az_count                = 2
-availability_zone_names = ["ap-south-2a", "ap-south-2b"]
+availability_zone_names = ["ap-south-1a", "ap-south-1b"]
 single_nat_gateway      = false
 
 # Jenkins EC2 configuration
