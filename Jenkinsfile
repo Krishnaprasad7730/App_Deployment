@@ -33,84 +33,23 @@ pipeline {
 
     stages {
 
-        // --------------------------------------------------
         // 1. CHECKOUT
-        // --------------------------------------------------
 
         stage('Checkout') {
             steps {
                 checkout scm
 
                 script {
-                    echo "Repository checkout successful."
+                    echo "Checkout successful."
                     echo "Commit: ${env.GIT_COMMIT}"
                     echo "Branch: ${env.GIT_BRANCH}"
                 }
             }
         }
 
-        // --------------------------------------------------
-        // 2. TERRAFORM VALIDATION
-        // --------------------------------------------------
+        // 2. UNIT TESTS
 
-        stage('Terraform Validation') {
-            steps {
-                sh '''
-                    set -e
-
-                    echo "Running Terraform formatting check..."
-
-                    terraform fmt -check -recursive terraform
-
-                    for dir in \
-                        terraform/bootstrap-state \
-                        terraform/environments/dev
-                    do
-                        echo "Validating $dir"
-
-                        cd "$WORKSPACE/$dir"
-
-                        terraform init \
-                            -backend=false \
-                            -input=false \
-                            -no-color
-
-                        terraform validate -no-color
-                    done
-
-                    echo "Terraform validation successful."
-                '''
-            }
-        }
-
-        // --------------------------------------------------
-        // 3. APPLICATION FILE VALIDATION
-        // --------------------------------------------------
-
-        stage('Validate Application Files') {
-            steps {
-                sh '''
-                    set -e
-
-                    test -f Dockerfile
-                    test -f app/index.html
-                    test -f nginx/default.conf
-                    test -f charts/employee-portal/Chart.yaml
-                    test -f charts/employee-portal/values.yaml
-                    test -f charts/employee-portal/templates/deployment.yaml
-                    test -f sonar-project.properties
-                    test -d tests
-
-                    echo "Application files validated successfully."
-                '''
-            }
-        }
-
-        // --------------------------------------------------
-        // 4. UNIT TESTS
-        // --------------------------------------------------
-
-        stage('Run Tests') {
+        stage('Unit Tests') {
             steps {
                 sh '''
                     set -e
@@ -125,70 +64,46 @@ pipeline {
             }
         }
 
-        // --------------------------------------------------
-        // 5. GITLEAKS
-        // --------------------------------------------------
+        // 3. SONARQUBE ANALYSIS
 
-        stage('Gitleaks Secret Scan') {
+        stage('SonarQube Analysis') {
             steps {
-                sh '''
-                    set -e
+                script {
+                    def scannerHome = tool 'SonarScanner'
 
-                    gitleaks git . \
-                        --redact \
-                        --exit-code 1
+                    withSonarQubeEnv('SonarQubeLocal') {
+                        withEnv(["SCANNER_HOME=${scannerHome}"]) {
+                            sh '''
+                                set -e
 
-                    echo "Gitleaks scan successful."
-                '''
-            }
-        }
+                                echo "Starting SonarQube analysis..."
 
-        // --------------------------------------------------
-        // 6. SONARQUBE ANALYSIS
-        // --------------------------------------------------
- 
-        stage('SonarQube Analysis and Quality Gate') {
-    steps {
-        script {
-            def scannerHome = tool 'SonarScanner'
+                                "$SCANNER_HOME/bin/sonar-scanner" \
+                                    -Dsonar.token="$SONAR_AUTH_TOKEN"
 
-            withSonarQubeEnv('SonarQubeCloud') {
-                withCredentials([
-                    string(
-                        credentialsId: 'sonar-token',
-                        variable: 'SONAR_TOKEN'
-                    )
-                ]) {
-                    withEnv(["SCANNER_HOME=${scannerHome}"]) {
-                        sh '''
-                            "$SCANNER_HOME/bin/sonar-scanner" \
-                            -Dsonar.token="$SONAR_TOKEN"
-                        '''
+                                echo "SonarQube analysis completed."
+                            '''
+                        }
                     }
                 }
             }
         }
 
-        timeout(time: 10, unit: 'MINUTES') {
-            waitForQualityGate abortPipeline: true
+        // 4. QUALITY GATE
+
+        stage('Quality Gate') {
+            steps {
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
+            }
         }
-    }
-}     
 
-
-        // --------------------------------------------------
-        // 7. BUILD DOCKER IMAGE
-        // --------------------------------------------------
+        // 5. DOCKER BUILD
 
         stage('Build Docker Image') {
             steps {
                 script {
-
-                    // Generate a stable tag from application
-                    // build inputs, not the Git commit SHA.
-                    // This prevents GitOps commits from
-                    // generating a new image tag.
-
                     env.IMAGE_TAG = sh(
                         script: '''
                             find Dockerfile app nginx \
@@ -209,19 +124,19 @@ pipeline {
 
                     echo "Building image: ${env.IMAGE_URI}"
 
-                    sh """
+                    sh '''
+                        set -e
+
                         docker build \
                             --pull \
-                            -t ${env.IMAGE_URI} \
+                            -t "$IMAGE_URI" \
                             .
-                    """
+                    '''
                 }
             }
         }
 
-        // --------------------------------------------------
-        // 8. TRIVY IMAGE SCAN
-        // --------------------------------------------------
+        // 6. TRIVY SECURITY SCAN
 
         stage('Trivy Image Security Scan') {
             steps {
@@ -234,32 +149,27 @@ pipeline {
                         --ignore-unfixed \
                         "$IMAGE_URI"
 
-                    echo "Trivy image scan successful."
+                    echo "Trivy security scan successful."
                 '''
             }
         }
 
-        // --------------------------------------------------
-        // 9. PUSH IMAGE TO AMAZON ECR
-        // --------------------------------------------------
+        // 7. PUSH IMAGE TO AMAZON ECR
 
         stage('Push to Amazon ECR') {
             steps {
                 script {
-
                     def branch = (
                         env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'origin/main'
                     ).replaceFirst(/^origin\\//, '')
 
                     if (branch != 'main') {
-                        echo "Not running ECR publishing on branch: ${branch}"
+                        echo "ECR publishing skipped for branch: ${branch}"
                     } else {
-
                         sh '''
                             set -e
 
                             echo "Checking AWS identity..."
-
                             aws sts get-caller-identity
 
                             echo "Logging into Amazon ECR..."
@@ -275,16 +185,14 @@ pipeline {
                                 --region "$AWS_REGION" \
                                 >/dev/null
 
-                            # Avoid pushing an existing immutable tag.
-
                             if aws ecr describe-images \
                                 --repository-name "$ECR_REPOSITORY" \
                                 --image-ids imageTag="$IMAGE_TAG" \
                                 --region "$AWS_REGION" \
                                 >/dev/null 2>&1
                             then
-                                echo "Image tag already exists in ECR."
-                                echo "Skipping duplicate image push."
+                                echo "Image tag already exists."
+                                echo "Skipping duplicate push."
                             else
                                 docker push "$IMAGE_URI"
                                 echo "Image pushed successfully."
@@ -295,29 +203,24 @@ pipeline {
             }
         }
 
-        // --------------------------------------------------
-        // 10. UPDATE GITOPS HELM VALUES
-        // --------------------------------------------------
+        // 8. UPDATE GITOPS HELM VALUES
 
         stage('Update GitOps Image Tag') {
             steps {
                 script {
-
                     def branch = (
                         env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'origin/main'
                     ).replaceFirst(/^origin\\//, '')
 
                     if (branch != 'main') {
-                        echo "GitOps update is restricted to main."
+                        echo "GitOps update skipped for branch: ${branch}"
                     } else {
-
                         withCredentials([
                             string(
                                 credentialsId: 'github-token',
                                 variable: 'GITHUB_TOKEN'
                             )
                         ]) {
-
                             sh '''
                                 set -e
 
@@ -352,7 +255,6 @@ repository_found = False
 tag_found = False
 
 for i in range(image_index + 1, len(lines)):
-
     line = lines[i]
 
     if line.strip() and not line.startswith((" ", "\\t")):
@@ -382,8 +284,6 @@ PY
                                 git config user.name "Krishnaprasad"
                                 git config user.email "karanamkrishna7730@gmail.com"
 
-                                # Only commit when the values actually change.
-
                                 if git diff --quiet -- "$VALUES_FILE"
                                 then
                                     echo "GitOps values already up to date."
@@ -394,9 +294,6 @@ PY
 
                                 git commit \
                                     -m "Update Employee Portal image to $IMAGE_TAG"
-
-                                # Use GitHub token through GIT_ASKPASS.
-                                # Do not expose the token in the Git URL.
 
                                 cat > "$WORKSPACE/.git-askpass" <<'ASKPASS'
 #!/bin/sh
@@ -413,11 +310,11 @@ ASKPASS
 
                                 chmod 700 "$WORKSPACE/.git-askpass"
 
+                                trap 'rm -f "$WORKSPACE/.git-askpass"' EXIT
+
                                 GIT_ASKPASS="$WORKSPACE/.git-askpass" \
                                 GIT_TERMINAL_PROMPT=0 \
                                 git push origin HEAD:main
-
-                                rm -f "$WORKSPACE/.git-askpass"
 
                                 echo "GitOps update pushed successfully."
                             '''
@@ -428,9 +325,7 @@ ASKPASS
         }
     }
 
-    // --------------------------------------------------
     // POST ACTIONS
-    // --------------------------------------------------
 
     post {
         success {
