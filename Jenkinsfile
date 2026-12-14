@@ -146,29 +146,33 @@ pipeline {
         // --------------------------------------------------
         // 6. SONARQUBE ANALYSIS
         // --------------------------------------------------
-
+ 
         stage('SonarQube Analysis and Quality Gate') {
             steps {
                 script {
                     def scannerHome = tool 'SonarScanner'
 
                     withSonarQubeEnv('SonarQubeCloud') {
-                       withCredentials([
-                           string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')
-    ])
+                        withCredentials([
+                            string(
+                                credentialsId: 'sonar-token',
+                                variable: 'SONAR_TOKEN'
+                            )
+                     ]) {
+                         sh """
+                             ${scannerHome}/bin/sonar-scanner \
+                             -Dsonar.token=\$SONAR_TOKEN
+                         """
+                     }
+               }
+           }
+  
+           timeout(time: 10, unit: 'MINUTES') {
+               waitForQualityGate abortPipeline: true
+           }
+       }
+    }
 
-                           sh '''
-                               sonar-scanner \ 
-                                -Dsonar.token="$SONAR_TOKEN"
-                           '''
-                    }
-                }
-
-                timeout(time: 10, unit: 'MINUTES') {
-                    waitForQualityGate abortPipeline: true
-                }
-            }
-        }
 
         // --------------------------------------------------
         // 7. BUILD DOCKER IMAGE
