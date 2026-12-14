@@ -153,9 +153,14 @@ pipeline {
                     def scannerHome = tool 'SonarScanner'
 
                     withSonarQubeEnv('SonarQubeCloud') {
-                        sh """
-                            ${scannerHome}/bin/sonar-scanner
-                        """
+                       withCredentials([
+                           string(credentialsId: 'sonar-token', variable: 'SONAR_TOKEN')
+    ])
+
+                           sh '''
+                               sonar-scanner \ 
+                                -Dsonar.token="$SONAR_TOKEN"
+                           '''
                     }
                 }
 
