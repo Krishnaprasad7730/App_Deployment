@@ -97,8 +97,7 @@ pipeline {
 
                     for dir in \
                         terraform/bootstrap-state \
-                        terraform/environments/dev \
-                        terraform/environments/dev/addons
+                        terraform/environments/dev
                     do
                         echo "Validating $dir"
 

@@ -87,3 +87,14 @@ output "karpenter_instance_profile_name" {
 output "karpenter_interruption_queue_name" {
   value = module.karpenter.karpenter_interruption_queue_name
 }
+output "aws_load_balancer_controller_role_arn" {
+  value = module.aws_load_balancer_controller.controller_role_arn
+}
+
+output "aws_load_balancer_controller_policy_arn" {
+  value = module.aws_load_balancer_controller.controller_policy_arn
+}
+
+output "aws_load_balancer_controller_pod_identity_id" {
+  value = module.aws_load_balancer_controller.pod_identity_association_id
+}

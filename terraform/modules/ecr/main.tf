@@ -33,9 +33,10 @@ resource "aws_ecr_lifecycle_policy" "main" {
         description  = "Retain the latest 30 tagged images"
 
         selection = {
-          tagStatus   = "tagged"
-          countType   = "imageCountMoreThan"
-          countNumber = 30
+          tagStatus      = "tagged"
+          tagPatternList = ["*"]
+          countType      = "imageCountMoreThan"
+          countNumber    = 30
         }
 
         action = {

@@ -25,3 +25,7 @@ terraform-outputs.json
 # Terraform output files
 terraform-outputs.json
 terraform-outputs.sample.json
+
+# Terraform plan files
+*.tfplan
+

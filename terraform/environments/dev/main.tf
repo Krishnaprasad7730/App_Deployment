@@ -15,6 +15,17 @@ module "vpc" {
   availability_zone_names = var.availability_zone_names
   single_nat_gateway      = var.single_nat_gateway
 }
+module "aws_load_balancer_controller" {
+  source = "../../modules/aws-load-balancer-controller"
+
+  project_name = var.project_name
+  environment  = var.environment
+  cluster_name = module.eks.cluster_name
+
+  depends_on = [
+    module.eks
+  ]
+}
 
 module "iam" {
   source = "../../modules/iam"
