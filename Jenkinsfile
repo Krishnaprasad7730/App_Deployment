@@ -148,30 +148,32 @@ pipeline {
         // --------------------------------------------------
  
         stage('SonarQube Analysis and Quality Gate') {
-            steps {
-                script {
-                    def scannerHome = tool 'SonarScanner'
+    steps {
+        script {
+            def scannerHome = tool 'SonarScanner'
 
-                    withSonarQubeEnv('SonarQubeCloud') {
-                        withCredentials([
-                            string(
-                                credentialsId: 'sonar-token',
-                                variable: 'SONAR_TOKEN'
-                            )
-                     ]) {
-                         sh """
-                             ${scannerHome}/bin/sonar-scanner \
-                             -Dsonar.token=\$SONAR_TOKEN
-                         """
-                     }
-               }
-           }
-  
-           timeout(time: 10, unit: 'MINUTES') {
-               waitForQualityGate abortPipeline: true
-           }
-       }
+            withSonarQubeEnv('SonarQubeCloud') {
+                withCredentials([
+                    string(
+                        credentialsId: 'sonar-token',
+                        variable: 'SONAR_TOKEN'
+                    )
+                ]) {
+                    withEnv(["SCANNER_HOME=${scannerHome}"]) {
+                        sh '''
+                            "$SCANNER_HOME/bin/sonar-scanner" \
+                            -Dsonar.token="$SONAR_TOKEN"
+                        '''
+                    }
+                }
+            }
+        }
+
+        timeout(time: 10, unit: 'MINUTES') {
+            waitForQualityGate abortPipeline: true
+        }
     }
+}     
 
 
         // --------------------------------------------------
