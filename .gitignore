@@ -20,3 +20,8 @@ __pycache__/
 
 # Logs
 *.log
+terraform-outputs.json
+
+# Terraform output files
+terraform-outputs.json
+terraform-outputs.sample.json

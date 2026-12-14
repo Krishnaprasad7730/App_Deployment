@@ -1,0 +1,16 @@
+serviceAccount:
+  create: true
+  name: karpenter
+
+settings:
+  clusterName: ""
+  interruptionQueue: ""
+
+controller:
+  resources:
+    requests:
+      cpu: "1"
+      memory: 1Gi
+    limits:
+      cpu: "1"
+      memory: 1Gi
