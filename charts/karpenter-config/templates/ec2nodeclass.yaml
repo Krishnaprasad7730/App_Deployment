@@ -1,0 +1,22 @@
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: {{ .Values.nodeClass.name }}
+spec:
+  instanceProfile: {{ required "nodeClass.instanceProfile is required" .Values.nodeClass.instanceProfile | quote }}
+
+  amiSelectorTerms:
+    - alias: {{ .Values.nodeClass.amiAlias | quote }}
+
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: {{ .Values.clusterName | quote }}
+
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: {{ .Values.clusterName | quote }}
+
+  tags:
+    Project: {{ .Values.project | quote }}
+    Environment: {{ .Values.environment | quote }}
+    ManagedBy: Karpenter

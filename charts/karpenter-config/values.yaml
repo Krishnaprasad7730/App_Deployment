@@ -1,0 +1,28 @@
+clusterName: ""
+
+project: employee-portal-poc
+environment: dev
+
+nodeClass:
+  name: employee-portal
+  instanceProfile: ""
+  amiAlias: al2023@latest
+
+nodePool:
+  name: employee-portal
+  nodeClassName: employee-portal
+
+  limits:
+    cpu: "20"
+
+  disruption:
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 1m
+
+  requirements:
+    capacityType:
+      - on-demand
+
+    instanceTypes:
+      - t3.medium
+      - t3.large
