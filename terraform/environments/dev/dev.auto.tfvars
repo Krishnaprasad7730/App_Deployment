@@ -5,7 +5,7 @@ environment  = "dev"
 
 # EKS API access
 # Replace with your currently verified public IP CIDR before deployment.
-cluster_endpoint_public_access_cidrs = ["14.142.182.223/32"]
+cluster_endpoint_public_access_cidrs = ["202.173.126.135/32"]
 
 # VPC configuration
 vpc_cidr                = "10.0.0.0/16"
@@ -20,4 +20,6 @@ jenkins_root_volume_size = 50
 # EKS configuration
 cluster_version     = "1.37"
 node_instance_types = ["t3.medium"]
-
+node_desired_size   = 3
+node_min_size       = 3
+node_max_size       = 3

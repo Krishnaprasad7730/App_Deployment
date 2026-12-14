@@ -22,9 +22,7 @@ module "aws_load_balancer_controller" {
   environment  = var.environment
   cluster_name = module.eks.cluster_name
 
-  depends_on = [
-    module.eks
-  ]
+
 }
 
 module "iam" {
@@ -88,7 +86,5 @@ module "karpenter" {
   environment  = var.environment
   cluster_name = module.eks.cluster_name
 
-  depends_on = [
-    module.eks
-  ]
+
 }
