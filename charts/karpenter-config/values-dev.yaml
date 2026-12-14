@@ -8,7 +8,7 @@ nodeClass:
 
   # Replace this with the actual instance profile name
   # created by the Terraform Karpenter module.
-  instanceProfile: REPLACE_WITH_TERRAFORM_OUTPUT
+  instanceProfile: employee-portal-poc-dev-karpenter-node
 
   amiAlias: al2023@latest
 

@@ -2,6 +2,7 @@ replicaCount: 2
 
 image:
   repository: 597631670041.dkr.ecr.ap-south-2.amazonaws.com/employee-portal-poc
+
   tag: "5111dbb7df19"
   pullPolicy: IfNotPresent
 
