@@ -3,26 +3,13 @@ pipeline {
 
     options {
         skipDefaultCheckout(true)
+        disableConcurrentBuilds()
     }
 
     parameters {
-        string(
-            name: 'AWS_REGION',
-            defaultValue: 'ap-south-2',
-            description: 'AWS region'
-        )
-
-        string(
-            name: 'AWS_ACCOUNT_ID',
-            defaultValue: '597631670041',
-            description: 'AWS account ID'
-        )
-
-        string(
-            name: 'ECR_REPOSITORY',
-            defaultValue: 'employee-portal-poc',
-            description: 'Amazon ECR repository name'
-        )
+        string(name: 'AWS_REGION', defaultValue: 'ap-south-2', description: 'AWS region')
+        string(name: 'AWS_ACCOUNT_ID', defaultValue: '597631670041', description: 'AWS account ID')
+        string(name: 'ECR_REPOSITORY', defaultValue: 'employee-portal-poc', description: 'ECR repository')
     }
 
     environment {
@@ -34,10 +21,6 @@ pipeline {
 
     stages {
 
-        // --------------------------------------------------
-        // 1. CHECKOUT AND CHANGE DETECTION
-        // --------------------------------------------------
-
         stage('Checkout') {
             steps {
                 checkout scm
@@ -48,12 +31,9 @@ pipeline {
                         returnStdout: true
                     ).trim()
 
-                    env.SKIP_CI = commitMessage.startsWith(
-                        'Update Employee Portal image to '
-                    ) ? 'true' : 'false'
-
-                    if (env.SKIP_CI == 'true') {
-                        echo 'GitOps image-tag commit detected. Skipping CI.'
+                    if (commitMessage.startsWith('Update Employee Portal image to ')) {
+                        env.SKIP_CI = 'true'
+                        echo 'GitOps image update detected. Skipping recursive CI.'
                     } else {
                         def changedFiles = []
 
@@ -66,15 +46,11 @@ pipeline {
                         }
 
                         if (changedFiles.isEmpty()) {
-                            echo 'No changelog available. Running both workflows safely.'
+                            echo 'No changelog available. Running full validation.'
                             env.RUN_TERRAFORM = 'true'
                             env.RUN_APP = 'true'
                         } else {
-                            echo 'Changed files:'
-
-                            changedFiles.each {
-                                echo " - ${it}"
-                            }
+                            echo "Changed files: ${changedFiles}"
 
                             env.RUN_TERRAFORM = changedFiles.any {
                                 it.startsWith('terraform/')
@@ -85,30 +61,25 @@ pipeline {
                                 it.startsWith('app/') ||
                                 it.startsWith('nginx/') ||
                                 it.startsWith('tests/') ||
-                                it == 'requirements.txt' ||
+                                it.startsWith('charts/employee-portal/') ||
                                 it.startsWith('requirements-') ||
+                                it == 'requirements.txt' ||
                                 it == 'pyproject.toml' ||
                                 it == 'poetry.lock' ||
                                 it == 'package.json' ||
                                 it == 'package-lock.json' ||
-                                it == 'sonar-project.properties'
+                                it == 'sonar-project.properties' ||
+                                it == 'Jenkinsfile'
                             } ? 'true' : 'false'
                         }
                     }
 
-                    echo "AWS Region: ${params.AWS_REGION}"
-                    echo "AWS Account ID: ${params.AWS_ACCOUNT_ID}"
-                    echo "ECR Repository: ${params.ECR_REPOSITORY}"
                     echo "SKIP_CI: ${env.SKIP_CI}"
                     echo "RUN_TERRAFORM: ${env.RUN_TERRAFORM}"
                     echo "RUN_APP: ${env.RUN_APP}"
                 }
             }
         }
-
-        // --------------------------------------------------
-        // 2. TERRAFORM VALIDATION
-        // --------------------------------------------------
 
         stage('Terraform Validation') {
             when {
@@ -121,8 +92,6 @@ pipeline {
             steps {
                 sh '''
                     set -e
-
-                    echo "Checking Terraform formatting..."
 
                     terraform fmt -check -recursive terraform
 
@@ -143,14 +112,10 @@ pipeline {
                         terraform validate -no-color
                     done
 
-                    echo "Terraform validation completed successfully."
+                    echo "Terraform validation successful."
                 '''
             }
         }
-
-        // --------------------------------------------------
-        // 3. APPLICATION FILE VALIDATION
-        // --------------------------------------------------
 
         stage('Validate Application Files') {
             when {
@@ -168,17 +133,14 @@ pipeline {
                     test -f app/index.html
                     test -f nginx/default.conf
                     test -f charts/employee-portal/Chart.yaml
+                    test -f charts/employee-portal/values.yaml
                     test -f sonar-project.properties
                     test -d tests
 
-                    echo "Application files validation successful."
+                    echo "Application files validated."
                 '''
             }
         }
-
-        // --------------------------------------------------
-        // 4. APPLICATION TESTS
-        // --------------------------------------------------
 
         stage('Run Tests') {
             when {
@@ -193,6 +155,7 @@ pipeline {
                     set -e
 
                     python3 -m venv .venv
+
                     .venv/bin/pip install --upgrade pip
                     .venv/bin/pip install pytest
 
@@ -200,10 +163,6 @@ pipeline {
                 '''
             }
         }
-
-        // --------------------------------------------------
-        // 5. GITLEAKS SECRET SCAN
-        // --------------------------------------------------
 
         stage('Gitleaks Secret Scan') {
             when {
@@ -221,14 +180,10 @@ pipeline {
                         --redact \
                         --exit-code 1
 
-                    echo "Gitleaks scan successful."
+                    echo "Gitleaks scan passed."
                 '''
             }
         }
-
-        // --------------------------------------------------
-        // 6. SONARQUBE ANALYSIS
-        // --------------------------------------------------
 
         stage('SonarQube Analysis and Quality Gate') {
             when {
@@ -255,10 +210,6 @@ pipeline {
             }
         }
 
-        // --------------------------------------------------
-        // 7. BUILD DOCKER IMAGE
-        // --------------------------------------------------
-
         stage('Build Docker Image') {
             when {
                 expression {
@@ -269,26 +220,27 @@ pipeline {
 
             steps {
                 script {
-                    env.IMAGE_TAG = sh(
+                    def shortSha = sh(
                         script: 'git rev-parse --short=7 HEAD',
                         returnStdout: true
                     ).trim()
 
-                    sh """
+                    // Unique tag for immutable ECR repositories.
+                    env.IMAGE_TAG = "${shortSha}-${env.BUILD_NUMBER}"
+
+                    sh '''
                         set -e
 
                         docker build \
                             --pull \
-                            -t employee-portal:${env.IMAGE_TAG} \
+                            -t employee-portal:$IMAGE_TAG \
                             .
-                    """
+                    '''
+
+                    echo "Built image: employee-portal:${env.IMAGE_TAG}"
                 }
             }
         }
-
-        // --------------------------------------------------
-        // 8. TRIVY IMAGE SECURITY SCAN
-        // --------------------------------------------------
 
         stage('Trivy Image Security Scan') {
             when {
@@ -299,25 +251,24 @@ pipeline {
             }
 
             steps {
-                sh """
+                sh '''
                     set -e
 
-                    mkdir -p /var/lib/jenkins/.cache/trivy
+                    mkdir -p "$HOME/.cache/trivy"
 
                     trivy \
-                        --cache-dir /var/lib/jenkins/.cache/trivy \
+                        --config /dev/null \
+                        --cache-dir "$HOME/.cache/trivy" \
                         image \
                         --exit-code 1 \
                         --severity HIGH,CRITICAL \
                         --ignore-unfixed \
-                        employee-portal:${env.IMAGE_TAG}
-                """
+                        employee-portal:$IMAGE_TAG
+
+                    echo "Trivy scan passed."
+                '''
             }
         }
-
-        // --------------------------------------------------
-        // 9. PUSH IMAGE TO AMAZON ECR
-        // --------------------------------------------------
 
         stage('Push to Amazon ECR') {
             when {
@@ -329,73 +280,45 @@ pipeline {
 
             steps {
                 script {
-                    def describeStatus = sh(
+                    env.ECR_URI = sh(
                         script: """
                             aws ecr describe-repositories \
                                 --repository-names '${params.ECR_REPOSITORY}' \
                                 --region '${params.AWS_REGION}' \
-                                > /tmp/ecr-repository-check.json \
-                                2> /tmp/ecr-repository-check-error.txt
+                                --query 'repositories[0].repositoryUri' \
+                                --output text
                         """,
-                        returnStatus: true
-                    )
+                        returnStdout: true
+                    ).trim()
 
-                    if (describeStatus != 0) {
-                        def errorMessage = readFile(
-                            '/tmp/ecr-repository-check-error.txt'
-                        )
-
-                        if (errorMessage.contains('RepositoryNotFoundException')) {
-                            env.ECR_AVAILABLE = 'false'
-
-                            echo 'ECR repository does not exist. Skipping image push until Terraform creates it.'
-                        } else {
-                            error("Unable to check ECR repository: ${errorMessage}")
-                        }
-                    } else {
-                        env.ECR_AVAILABLE = 'true'
-
-                        env.ECR_URI = sh(
-                            script: """
-                                aws ecr describe-repositories \
-                                    --repository-names '${params.ECR_REPOSITORY}' \
-                                    --region '${params.AWS_REGION}' \
-                                    --query 'repositories[0].repositoryUri' \
-                                    --output text
-                            """,
-                            returnStdout: true
-                        ).trim()
-
-                        if (!env.ECR_URI.startsWith("${params.AWS_ACCOUNT_ID}.dkr.ecr.")) {
-                            error('ECR repository account ID does not match the configured AWS account ID.')
-                        }
-
-                        sh """
-                            set -e
-
-                            aws ecr get-login-password \
-                                --region '${params.AWS_REGION}' |
-                                docker login \
-                                    --username AWS \
-                                    --password-stdin '${env.ECR_URI}'
-
-                            docker tag \
-                                employee-portal:${env.IMAGE_TAG} \
-                                '${env.ECR_URI}:${env.IMAGE_TAG}'
-
-                            docker push \
-                                '${env.ECR_URI}:${env.IMAGE_TAG}'
-                        """
-
-                        echo 'Docker image pushed successfully to ECR.'
+                    if (!env.ECR_URI.startsWith(
+                        "${params.AWS_ACCOUNT_ID}.dkr.ecr."
+                    )) {
+                        error('ECR account ID validation failed.')
                     }
+
+                    sh '''
+                        set -e
+
+                        aws ecr get-login-password \
+                            --region "$AWS_REGION" |
+                            docker login \
+                                --username AWS \
+                                --password-stdin "$ECR_URI"
+
+                        docker tag \
+                            employee-portal:$IMAGE_TAG \
+                            "$ECR_URI:$IMAGE_TAG"
+
+                        docker push "$ECR_URI:$IMAGE_TAG"
+
+                        echo "Image successfully pushed to ECR."
+                    '''
+
+                    env.ECR_AVAILABLE = 'true'
                 }
             }
         }
-
-        // --------------------------------------------------
-        // 10. UPDATE HELM VALUES FOR GITOPS
-        // --------------------------------------------------
 
         stage('Update GitOps Image Tag') {
             when {
@@ -435,28 +358,25 @@ repository = os.environ["ECR_URI"]
 image_tag = os.environ["IMAGE_TAG"]
 
 content, repo_count = re.subn(
-    r"(?m)^(\s*repository:\s*).*$",
-    lambda match: match.group(1) + repository,
+    r"(?m)^(\\s*repository:\\s*).*$",
+    lambda m: m.group(1) + repository,
     content,
     count=1
 )
 
 content, tag_count = re.subn(
-    r"(?m)^(\s*tag:\s*).*$",
-    lambda match: match.group(1) + '"' + image_tag + '"',
+    r"(?m)^(\\s*tag:\\s*).*$",
+    lambda m: m.group(1) + '"' + image_tag + '"',
     content,
     count=1
 )
 
 if repo_count != 1 or tag_count != 1:
-    sys.exit(
-        "Could not find exactly one image repository and tag entry. "
-        "Check charts/employee-portal/values.yaml."
-    )
+    sys.exit("Unable to update image repository/tag in Helm values.yaml")
 
 values_file.write_text(content)
 
-print("Helm image repository and tag updated.")
+print("Helm values updated successfully.")
 PY
 
                         git config user.name "Krishnaprasad7730"
@@ -465,7 +385,7 @@ PY
                         git add "$VALUES_FILE"
 
                         if git diff --cached --quiet; then
-                            echo "No Helm image changes to commit."
+                            echo "No changes to commit."
                             exit 0
                         fi
 
@@ -476,8 +396,8 @@ PY
                         cat > "$ASKPASS_SCRIPT" <<'EOF'
 #!/bin/sh
 case "$1" in
-    *Username*) printf '%s\n' "Krishnaprasad7730" ;;
-    *Password*) printf '%s\n' "$GITHUB_TOKEN" ;;
+    *Username*) printf '%s\\n' "Krishnaprasad7730" ;;
+    *Password*) printf '%s\\n' "$GITHUB_TOKEN" ;;
 esac
 EOF
 
@@ -491,7 +411,7 @@ EOF
                             https://github.com/Krishnaprasad7730/App_Deployment.git \
                             HEAD:main
 
-                        echo "GitOps image update pushed successfully."
+                        echo "GitOps update pushed to App_Deployment."
                     '''
                 }
             }
@@ -504,7 +424,7 @@ EOF
         }
 
         failure {
-            echo 'Employee Portal pipeline failed. Check the failed stage logs.'
+            echo 'Pipeline failed. Check the failed stage console output.'
         }
 
         always {
