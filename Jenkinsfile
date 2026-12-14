@@ -4,94 +4,61 @@ pipeline {
     options {
         skipDefaultCheckout(true)
         disableConcurrentBuilds()
+        timestamps()
     }
 
     parameters {
-        string(name: 'AWS_REGION', defaultValue: 'ap-south-2', description: 'AWS region')
-        string(name: 'AWS_ACCOUNT_ID', defaultValue: '597631670041', description: 'AWS account ID')
-        string(name: 'ECR_REPOSITORY', defaultValue: 'employee-portal-poc', description: 'ECR repository')
+        string(
+            name: 'AWS_REGION',
+            defaultValue: 'ap-south-2',
+            description: 'AWS region'
+        )
+
+        string(
+            name: 'AWS_ACCOUNT_ID',
+            defaultValue: '597631670041',
+            description: 'AWS account ID'
+        )
+
+        string(
+            name: 'ECR_REPOSITORY',
+            defaultValue: 'employee-portal-poc',
+            description: 'ECR repository'
+        )
     }
 
     environment {
-        SKIP_CI       = 'false'
-        RUN_TERRAFORM = 'false'
-        RUN_APP       = 'false'
-        ECR_AVAILABLE = 'false'
+        PROJECT_NAME = 'employee-portal'
     }
 
     stages {
+
+        // --------------------------------------------------
+        // 1. CHECKOUT
+        // --------------------------------------------------
 
         stage('Checkout') {
             steps {
                 checkout scm
 
                 script {
-                    def commitMessage = sh(
-                        script: 'git log -1 --pretty=%s',
-                        returnStdout: true
-                    ).trim()
-
-                    if (commitMessage.startsWith('Update Employee Portal image to ')) {
-                        env.SKIP_CI = 'true'
-                        echo 'GitOps image update detected. Skipping recursive CI.'
-                    } else {
-                        def changedFiles = []
-
-                        currentBuild.changeSets.each { changeSet ->
-                            changeSet.items.each { change ->
-                                change.affectedFiles.each { file ->
-                                    changedFiles.add(file.path)
-                                }
-                            }
-                        }
-
-                        if (changedFiles.isEmpty()) {
-                            echo 'No changelog available. Running full validation.'
-                            env.RUN_TERRAFORM = 'true'
-                            env.RUN_APP = 'true'
-                        } else {
-                            echo "Changed files: ${changedFiles}"
-
-                            env.RUN_TERRAFORM = changedFiles.any {
-                                it.startsWith('terraform/')
-                            } ? 'true' : 'false'
-
-                            env.RUN_APP = changedFiles.any {
-                                it == 'Dockerfile' ||
-                                it.startsWith('app/') ||
-                                it.startsWith('nginx/') ||
-                                it.startsWith('tests/') ||
-                                it.startsWith('charts/employee-portal/') ||
-                                it.startsWith('requirements-') ||
-                                it == 'requirements.txt' ||
-                                it == 'pyproject.toml' ||
-                                it == 'poetry.lock' ||
-                                it == 'package.json' ||
-                                it == 'package-lock.json' ||
-                                it == 'sonar-project.properties' ||
-                                it == 'Jenkinsfile'
-                            } ? 'true' : 'false'
-                        }
-                    }
-
-                    echo "SKIP_CI: ${env.SKIP_CI}"
-                    echo "RUN_TERRAFORM: ${env.RUN_TERRAFORM}"
-                    echo "RUN_APP: ${env.RUN_APP}"
+                    echo "Repository checkout successful."
+                    echo "Commit: ${env.GIT_COMMIT}"
+                    echo "Branch: ${env.GIT_BRANCH}"
                 }
             }
         }
 
-        stage('Terraform Validation') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_TERRAFORM == 'true'
-                }
-            }
+        // --------------------------------------------------
+        // 2. TERRAFORM VALIDATION
+        // --------------------------------------------------
 
+        stage('Terraform Validation') {
             steps {
                 sh '''
                     set -e
+
+                    echo "Running Terraform formatting check..."
 
                     terraform fmt -check -recursive terraform
 
@@ -116,14 +83,11 @@ pipeline {
             }
         }
 
-        stage('Validate Application Files') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_APP == 'true'
-                }
-            }
+        // --------------------------------------------------
+        // 3. APPLICATION FILE VALIDATION
+        // --------------------------------------------------
 
+        stage('Validate Application Files') {
             steps {
                 sh '''
                     set -e
@@ -133,22 +97,20 @@ pipeline {
                     test -f nginx/default.conf
                     test -f charts/employee-portal/Chart.yaml
                     test -f charts/employee-portal/values.yaml
+                    test -f charts/employee-portal/templates/deployment.yaml
                     test -f sonar-project.properties
                     test -d tests
 
-                    echo "Application files validated."
+                    echo "Application files validated successfully."
                 '''
             }
         }
 
-        stage('Run Tests') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_APP == 'true'
-                }
-            }
+        // --------------------------------------------------
+        // 4. UNIT TESTS
+        // --------------------------------------------------
 
+        stage('Run Tests') {
             steps {
                 sh '''
                     set -e
@@ -163,14 +125,11 @@ pipeline {
             }
         }
 
-        stage('Gitleaks Secret Scan') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_APP == 'true'
-                }
-            }
+        // --------------------------------------------------
+        // 5. GITLEAKS
+        // --------------------------------------------------
 
+        stage('Gitleaks Secret Scan') {
             steps {
                 sh '''
                     set -e
@@ -179,251 +138,296 @@ pipeline {
                         --redact \
                         --exit-code 1
 
-                    echo "Gitleaks scan passed."
+                    echo "Gitleaks scan successful."
                 '''
             }
         }
 
-        stage('SonarQube Analysis and Quality Gate') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_APP == 'true'
-                }
-            }
+        // --------------------------------------------------
+        // 6. SONARQUBE ANALYSIS
+        // --------------------------------------------------
 
+        stage('SonarQube Analysis and Quality Gate') {
             steps {
                 script {
                     def scannerHome = tool 'SonarScanner'
 
                     withSonarQubeEnv('SonarQubeCloud') {
                         sh """
-                            set -e
-
-                            "${scannerHome}/bin/sonar-scanner" \
-                                -Dsonar.qualitygate.wait=true \
-                                -Dsonar.qualitygate.timeout=300
+                            ${scannerHome}/bin/sonar-scanner
                         """
                     }
                 }
+
+                timeout(time: 10, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: true
+                }
             }
         }
 
-        stage('Build Docker Image') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_APP == 'true'
-                }
-            }
+        // --------------------------------------------------
+        // 7. BUILD DOCKER IMAGE
+        // --------------------------------------------------
 
+        stage('Build Docker Image') {
             steps {
                 script {
-                    def shortSha = sh(
-                        script: 'git rev-parse --short=7 HEAD',
+
+                    // Generate a stable tag from application
+                    // build inputs, not the Git commit SHA.
+                    // This prevents GitOps commits from
+                    // generating a new image tag.
+
+                    env.IMAGE_TAG = sh(
+                        script: '''
+                            find Dockerfile app nginx \
+                                -type f -print0 |
+                            sort -z |
+                            xargs -0 sha256sum |
+                            sha256sum |
+                            cut -c1-12
+                        ''',
                         returnStdout: true
                     ).trim()
 
-                    // Unique tag for immutable ECR repositories.
-                    env.IMAGE_TAG = "${shortSha}-${env.BUILD_NUMBER}"
+                    env.ECR_REGISTRY =
+                        "${params.AWS_ACCOUNT_ID}.dkr.ecr.${params.AWS_REGION}.amazonaws.com"
 
-                    sh '''
-                        set -e
+                    env.IMAGE_URI =
+                        "${env.ECR_REGISTRY}/${params.ECR_REPOSITORY}:${env.IMAGE_TAG}"
 
+                    echo "Building image: ${env.IMAGE_URI}"
+
+                    sh """
                         docker build \
                             --pull \
-                            -t employee-portal:$IMAGE_TAG \
+                            -t ${env.IMAGE_URI} \
                             .
-                    '''
-
-                    echo "Built image: employee-portal:${env.IMAGE_TAG}"
+                    """
                 }
             }
         }
 
-        stage('Trivy Image Security Scan') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_APP == 'true'
-                }
-            }
+        // --------------------------------------------------
+        // 8. TRIVY IMAGE SCAN
+        // --------------------------------------------------
 
+        stage('Trivy Image Security Scan') {
             steps {
                 sh '''
                     set -e
 
-                    mkdir -p "$HOME/.cache/trivy"
-
-                    trivy \
-                        --config /dev/null \
-                        --cache-dir "$HOME/.cache/trivy" \
-                        image \
+                    trivy image \
                         --exit-code 1 \
                         --severity HIGH,CRITICAL \
                         --ignore-unfixed \
-                        employee-portal:$IMAGE_TAG
+                        "$IMAGE_URI"
 
-                    echo "Trivy scan passed."
+                    echo "Trivy image scan successful."
                 '''
             }
         }
 
-        stage('Push to Amazon ECR') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_APP == 'true'
-                }
-            }
+        // --------------------------------------------------
+        // 9. PUSH IMAGE TO AMAZON ECR
+        // --------------------------------------------------
 
+        stage('Push to Amazon ECR') {
             steps {
                 script {
-                    env.ECR_URI = sh(
-                        script: """
-                            aws ecr describe-repositories \
-                                --repository-names '${params.ECR_REPOSITORY}' \
-                                --region '${params.AWS_REGION}' \
-                                --query 'repositories[0].repositoryUri' \
-                                --output text
-                        """,
-                        returnStdout: true
-                    ).trim()
 
-                    if (!env.ECR_URI.startsWith(
-                        "${params.AWS_ACCOUNT_ID}.dkr.ecr."
-                    )) {
-                        error('ECR account ID validation failed.')
-                    }
+                    def branch = (
+                        env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'origin/main'
+                    ).replaceFirst(/^origin\\//, '')
 
-                    sh '''
-                        set -e
+                    if (branch != 'main') {
+                        echo "Not running ECR publishing on branch: ${branch}"
+                    } else {
 
-                        aws ecr get-login-password \
-                            --region "$AWS_REGION" |
+                        sh '''
+                            set -e
+
+                            echo "Checking AWS identity..."
+
+                            aws sts get-caller-identity
+
+                            echo "Logging into Amazon ECR..."
+
+                            aws ecr get-login-password \
+                                --region "$AWS_REGION" |
                             docker login \
                                 --username AWS \
-                                --password-stdin "$ECR_URI"
+                                --password-stdin "$ECR_REGISTRY"
 
-                        docker tag \
-                            employee-portal:$IMAGE_TAG \
-                            "$ECR_URI:$IMAGE_TAG"
+                            aws ecr describe-repositories \
+                                --repository-names "$ECR_REPOSITORY" \
+                                --region "$AWS_REGION" \
+                                >/dev/null
 
-                        docker push "$ECR_URI:$IMAGE_TAG"
+                            # Avoid pushing an existing immutable tag.
 
-                        echo "Image successfully pushed to ECR."
-                    '''
-
-                    env.ECR_AVAILABLE = 'true'
+                            if aws ecr describe-images \
+                                --repository-name "$ECR_REPOSITORY" \
+                                --image-ids imageTag="$IMAGE_TAG" \
+                                --region "$AWS_REGION" \
+                                >/dev/null 2>&1
+                            then
+                                echo "Image tag already exists in ECR."
+                                echo "Skipping duplicate image push."
+                            else
+                                docker push "$IMAGE_URI"
+                                echo "Image pushed successfully."
+                            fi
+                        '''
+                    }
                 }
             }
         }
 
+        // --------------------------------------------------
+        // 10. UPDATE GITOPS HELM VALUES
+        // --------------------------------------------------
+
         stage('Update GitOps Image Tag') {
-            when {
-                expression {
-                    env.SKIP_CI != 'true' &&
-                    env.RUN_APP == 'true' &&
-                    env.ECR_AVAILABLE == 'true'
-                }
-            }
-
             steps {
-                withCredentials([
-                    string(
-                        credentialsId: 'github-token',
-                        variable: 'GITHUB_TOKEN'
-                    )
-                ]) {
-                    sh '''
-                        set -e
+                script {
 
-                        VALUES_FILE="charts/employee-portal/values.yaml"
+                    def branch = (
+                        env.BRANCH_NAME ?: env.GIT_BRANCH ?: 'origin/main'
+                    ).replaceFirst(/^origin\\//, '')
 
-                        python3 - <<'PY'
-import os
-import re
+                    if (branch != 'main') {
+                        echo "GitOps update is restricted to main."
+                    } else {
+
+                        withCredentials([
+                            string(
+                                credentialsId: 'github-token',
+                                variable: 'GITHUB_TOKEN'
+                            )
+                        ]) {
+
+                            sh '''
+                                set -e
+
+                                VALUES_FILE="charts/employee-portal/values.yaml"
+
+                                echo "Updating Helm image configuration..."
+
+                                python3 - \
+                                    "$ECR_REGISTRY/$ECR_REPOSITORY" \
+                                    "$IMAGE_TAG" \
+                                    "$VALUES_FILE" <<'PY'
+
 import sys
 from pathlib import Path
 
-values_file = Path("charts/employee-portal/values.yaml")
+repository = sys.argv[1]
+tag = sys.argv[2]
+path = Path(sys.argv[3])
 
-if not values_file.exists():
-    sys.exit("Helm values.yaml not found")
+lines = path.read_text().splitlines()
 
-content = values_file.read_text()
-
-repository = os.environ["ECR_URI"]
-image_tag = os.environ["IMAGE_TAG"]
-
-content, repo_count = re.subn(
-    r"(?m)^(\\s*repository:\\s*).*$",
-    lambda m: m.group(1) + repository,
-    content,
-    count=1
+image_index = next(
+    (i for i, line in enumerate(lines)
+     if line.strip() == "image:"),
+    None
 )
 
-content, tag_count = re.subn(
-    r"(?m)^(\\s*tag:\\s*).*$",
-    lambda m: m.group(1) + '"' + image_tag + '"',
-    content,
-    count=1
-)
+if image_index is None:
+    raise SystemExit("Image section not found in values.yaml")
 
-if repo_count != 1 or tag_count != 1:
-    sys.exit("Unable to update image repository/tag in Helm values.yaml")
+repository_found = False
+tag_found = False
 
-values_file.write_text(content)
+for i in range(image_index + 1, len(lines)):
 
-print("Helm values updated successfully.")
+    line = lines[i]
+
+    if line.strip() and not line.startswith((" ", "\\t")):
+        break
+
+    stripped = line.strip()
+
+    if stripped.startswith("repository:"):
+        indent = line[:len(line) - len(line.lstrip())]
+        lines[i] = f"{indent}repository: {repository}"
+        repository_found = True
+
+    elif stripped.startswith("tag:"):
+        indent = line[:len(line) - len(line.lstrip())]
+        lines[i] = f'{indent}tag: "{tag}"'
+        tag_found = True
+
+if not repository_found or not tag_found:
+    raise SystemExit("Image repository or tag field not found")
+
+path.write_text("\\n".join(lines) + "\\n")
+
+print("Helm image configuration updated.")
+
 PY
 
-                        git config user.name "Krishnaprasad7730"
-                        git config user.email "karanamkrishna7730@gmail.com"
+                                git config user.name "Krishnaprasad"
+                                git config user.email "karanamkrishna7730@gmail.com"
 
-                        git add "$VALUES_FILE"
+                                # Only commit when the values actually change.
 
-                        if git diff --cached --quiet; then
-                            echo "No changes to commit."
-                            exit 0
-                        fi
+                                if git diff --quiet -- "$VALUES_FILE"
+                                then
+                                    echo "GitOps values already up to date."
+                                    exit 0
+                                fi
 
-                        git commit -m "Update Employee Portal image to ${IMAGE_TAG}"
+                                git add "$VALUES_FILE"
 
-                        ASKPASS_SCRIPT="$WORKSPACE/.git-askpass.sh"
+                                git commit \
+                                    -m "Update Employee Portal image to $IMAGE_TAG"
 
-                        cat > "$ASKPASS_SCRIPT" <<'EOF'
+                                # Use GitHub token through GIT_ASKPASS.
+                                # Do not expose the token in the Git URL.
+
+                                cat > "$WORKSPACE/.git-askpass" <<'ASKPASS'
 #!/bin/sh
+
 case "$1" in
-    *Username*) printf '%s\\n' "Krishnaprasad7730" ;;
-    *Password*) printf '%s\\n' "$GITHUB_TOKEN" ;;
+    *Username*)
+        printf '%s\\n' "x-access-token"
+        ;;
+    *Password*)
+        printf '%s\\n' "$GITHUB_TOKEN"
+        ;;
 esac
-EOF
+ASKPASS
 
-                        chmod 700 "$ASKPASS_SCRIPT"
+                                chmod 700 "$WORKSPACE/.git-askpass"
 
-                        trap 'rm -f "$ASKPASS_SCRIPT"' EXIT
+                                GIT_ASKPASS="$WORKSPACE/.git-askpass" \
+                                GIT_TERMINAL_PROMPT=0 \
+                                git push origin HEAD:main
 
-                        GIT_ASKPASS="$ASKPASS_SCRIPT" \
-                        GIT_TERMINAL_PROMPT=0 \
-                        git push \
-                            https://github.com/Krishnaprasad7730/App_Deployment.git \
-                            HEAD:main
+                                rm -f "$WORKSPACE/.git-askpass"
 
-                        echo "GitOps update pushed to App_Deployment."
-                    '''
+                                echo "GitOps update pushed successfully."
+                            '''
+                        }
+                    }
                 }
             }
         }
     }
 
+    // --------------------------------------------------
+    // POST ACTIONS
+    // --------------------------------------------------
+
     post {
         success {
-            echo 'Employee Portal pipeline completed successfully.'
+            echo 'Employee Portal CI/CD pipeline completed successfully.'
         }
 
         failure {
-            echo 'Pipeline failed. Check the failed stage console output.'
+            echo 'Pipeline failed. Check the failed stage and console output.'
         }
 
         always {
