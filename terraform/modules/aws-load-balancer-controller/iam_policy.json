@@ -82,7 +82,8 @@
         {
             "Effect": "Allow",
             "Action": [
-                "ec2:CreateSecurityGroup"
+                "ec2:CreateSecurityGroup",
+                "ec2:ValidateSecurityGroupQuotasForInterface"
             ],
             "Resource": "*"
         },
