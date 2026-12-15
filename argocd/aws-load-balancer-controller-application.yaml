@@ -14,6 +14,7 @@ spec:
       values: |
         clusterName: employee-portal-poc-dev-eks
         region: ap-south-2
+        vpcId: vpc-0bc8602d84cad51ee
 
         serviceAccount:
           create: true

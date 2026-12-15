@@ -3,8 +3,9 @@ serviceAccount:
   name: karpenter
 
 settings:
-  clusterName: ""
-  interruptionQueue: ""
+  clusterName: "employee-portal-poc-dev-eks"
+  clusterEndpoint: "https://560289D57BF82326BB251EC9DBD6057E.yl4.ap-south-2.eks.amazonaws.com"
+  interruptionQueue: "employee-portal-poc-dev-eks"
 
 controller:
   resources:
