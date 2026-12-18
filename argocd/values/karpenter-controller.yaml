@@ -4,7 +4,7 @@ serviceAccount:
 
 settings:
   clusterName: "employee-portal-poc-dev-eks"
-  clusterEndpoint: "https://560289D57BF82326BB251EC9DBD6057E.yl4.ap-south-2.eks.amazonaws.com"
+  clusterEndpoint: "https://183DB35F0A7F4A4188B2D9A18CF6E34C.yl4.ap-south-2.eks.amazonaws.com"
   interruptionQueue: "employee-portal-poc-dev-eks"
 
 controller:

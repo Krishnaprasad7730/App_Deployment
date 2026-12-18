@@ -1,0 +1,13 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - namespace.yaml
+  - elasticsearch/configmap.yaml
+  - elasticsearch/elasticsearch.yaml
+  - fluent-bit/rbac.yaml
+  - fluent-bit/configmap.yaml
+  - fluent-bit/daemonset.yaml
+  - kibana/configmap.yaml
+  - kibana/kibana.yaml
+  - fluent-bit/service.yaml

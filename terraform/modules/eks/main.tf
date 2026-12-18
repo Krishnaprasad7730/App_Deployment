@@ -59,7 +59,34 @@ resource "aws_launch_template" "eks_nodes" {
     http_tokens                 = var.node_metadata_http_tokens
     http_put_response_hop_limit = var.node_metadata_hop_limit
   }
+  user_data = base64encode(<<-EOF
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="BOUNDARY"
 
+--BOUNDARY
+Content-Type: application/node.eks.aws
+
+apiVersion: node.eks.aws/v1alpha1
+kind: NodeConfig
+spec:
+  cluster:
+    name: ${aws_eks_cluster.main.name}
+    apiServerEndpoint: ${aws_eks_cluster.main.endpoint}
+    certificateAuthority: ${aws_eks_cluster.main.certificate_authority[0].data}
+    cidr: ${aws_eks_cluster.main.kubernetes_network_config[0].service_ipv4_cidr}
+
+--BOUNDARY
+Content-Type: text/x-shellscript; charset="us-ascii"
+
+#!/bin/bash
+set -euo pipefail
+
+echo "vm.max_map_count=262144" > /etc/sysctl.d/99-elasticsearch.conf
+sysctl --system
+
+--BOUNDARY--
+EOF
+  )
   tag_specifications {
     resource_type = "instance"
     tags          = local.common_tags

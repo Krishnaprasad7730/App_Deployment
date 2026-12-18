@@ -1,0 +1,9 @@
+cluster.name: employee-portal-logs
+node.name: elasticsearch-0
+
+network.host: 0.0.0.0
+http.port: 9200
+
+discovery.type: single-node
+
+xpack.security.enabled: false
